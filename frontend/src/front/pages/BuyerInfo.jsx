@@ -71,6 +71,15 @@ export default function BuyerInfo() {
     );
   }
 
+  if (!product.dates || product.dates.length === 0) {
+    return (
+      <div className="page" style={{ textAlign: 'center', paddingTop: 60 }}>
+        <p style={{ marginBottom: 12, color: '#666' }}>일정이 없는 상품은 예약할 수 없습니다.</p>
+        <Link to="/" style={{ color: '#1a73e8', fontWeight: 600 }}>홈으로 돌아가기</Link>
+      </div>
+    );
+  }
+
   const { tripType, selectedDate, route, quantity } = state;
   const totalPrice = route.price * quantity;
 

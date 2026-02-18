@@ -14,6 +14,7 @@ import {
   deleteRoute as dbDeleteRoute,
   closeRoute as dbCloseRoute,
   reopenRoute as dbReopenRoute,
+  setRouteInactive as dbSetRouteInactive,
   getRemaining as dbGetRemaining,
   getRouteStatus as dbGetRouteStatus,
   getRouteStatusLabel as dbGetRouteStatusLabel,
@@ -23,6 +24,7 @@ import {
   computePublicStatus as dbComputePublicStatus,
   getPublicStatusLabel as dbGetPublicStatusLabel,
 } from '../data/mockDB';
+import * as bookingHistoryService from './bookingHistoryService';
 
 export { ROUTE_STATUS, PUBLIC_STATUS };
 
@@ -45,7 +47,19 @@ export function update(productId, routeId, data) {
 }
 
 export function remove(productId, routeId) {
-  return dbDeleteRoute(productId, routeId);
+  const bookings = bookingHistoryService.getByProductId(productId);
+  const hasConfirmed = bookings.some(
+    (b) => b.routeId === routeId && b.status === bookingHistoryService.BOOKING_STATUS.CONFIRMED
+  );
+  if (hasConfirmed) {
+    return { success: false, message: '예약이 있는 노선은 삭제할 수 없습니다. 비활성(마감) 처리해 주세요.' };
+  }
+  const done = dbDeleteRoute(productId, routeId);
+  return done ? { success: true } : { success: false, message: '노선을 찾을 수 없습니다.' };
+}
+
+export function setInactive(productId, routeId) {
+  return dbSetRouteInactive(productId, routeId);
 }
 
 export function close(productId, routeId) {
@@ -81,6 +95,7 @@ const STATUS_CSS_MAP = {
   [ROUTE_STATUS.CONFIRMED]: 'badge--confirmed',
   [ROUTE_STATUS.SOLD_OUT]: 'badge--sold-out',
   [ROUTE_STATUS.CLOSED]: 'badge--closed',
+  [ROUTE_STATUS.INACTIVE]: 'badge--closed',
 };
 
 export function statusToCssClass(status) {

@@ -3,9 +3,15 @@ import { cancelReservation } from '../data/mockDB';
 const STORAGE_KEY = 'shuttlebus_bookings';
 
 export const BOOKING_STATUS = {
+  PENDING: 'PENDING',
   CONFIRMED: 'CONFIRMED',
   CANCELLED: 'CANCELLED',
+  FAILED: 'FAILED',
 };
+
+export function normalizeBookingId(id) {
+  return String(id || '').trim().toUpperCase();
+}
 
 function load() {
   try {
@@ -47,7 +53,22 @@ export function getByProductId(productId) {
 }
 
 export function getById(bookingId) {
-  return load().find((b) => b.id === bookingId) || null;
+  const key = normalizeBookingId(bookingId);
+  if (!key) return null;
+  return load().find((b) => normalizeBookingId(b.id) === key) || null;
+}
+
+export function searchBookings(query) {
+  const q = String(query || '').trim();
+  if (!q) return [];
+  const key = q.toUpperCase();
+  const phoneDigits = q.replace(/\D/g, '');
+  return load().filter((b) => {
+    if (normalizeBookingId(b.id) === key || (b.id && normalizeBookingId(b.id).includes(key))) return true;
+    if (b.buyerName && b.buyerName.toUpperCase().includes(key)) return true;
+    if (b.buyerPhone && (b.buyerPhone.replace(/\D/g, '').includes(phoneDigits) || b.buyerPhone.includes(q))) return true;
+    return false;
+  }).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 }
 
 export function add(data) {
@@ -85,7 +106,8 @@ export function add(data) {
 
 export function checkIn(bookingId) {
   const bookings = load();
-  const booking = bookings.find((b) => b.id === bookingId);
+  const key = normalizeBookingId(bookingId);
+  const booking = key ? bookings.find((b) => normalizeBookingId(b.id) === key) : null;
   if (!booking) return { success: false, message: '예약을 찾을 수 없습니다.' };
   if (booking.status === BOOKING_STATUS.CANCELLED)
     return { success: false, message: '취소된 예약입니다.' };
@@ -101,7 +123,8 @@ export function checkIn(bookingId) {
 
 export function cancelBooking(bookingId) {
   const bookings = load();
-  const booking = bookings.find((b) => b.id === bookingId);
+  const key = normalizeBookingId(bookingId);
+  const booking = key ? bookings.find((b) => normalizeBookingId(b.id) === key) : null;
   if (!booking) return { success: false, message: '예약을 찾을 수 없습니다.' };
   if (booking.status === BOOKING_STATUS.CANCELLED)
     return { success: false, message: '이미 취소된 예약입니다.' };

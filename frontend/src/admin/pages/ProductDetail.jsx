@@ -8,16 +8,9 @@ const { ROUTE_STATUS } = routeService;
 const { BOOKING_STATUS } = bookingHistoryService;
 const TRIP_TYPES = ['행사장행', '귀가행', '왕복'];
 
-function getExposureStatus(product) {
-  if (product.active === false) return { text: '비활성', cls: 'adm-badge--off' };
-  if (productService.isExpired(product)) return { text: '종료', cls: 'adm-badge--off' };
-  if (productService.isExposed(product)) return { text: '노출중', cls: 'adm-badge--live' };
-  return { text: '노출 예정', cls: 'adm-badge--soon' };
-}
-
 /* ─────────────── 노선 관리 탭 ─────────────── */
 
-function RoutesSection({ productId, routes, onRefresh }) {
+function RoutesSection({ productId, routes, onRefresh, hasBookings = false, routeIdsWithBookings = new Set() }) {
   const [editingId, setEditingId] = useState(null);
   const [form, setForm] = useState({
     tripType: '행사장행', name: '', price: '', seatCapacity: '45', minCapacity: '10',
@@ -51,11 +44,12 @@ function RoutesSection({ productId, routes, onRefresh }) {
     return true;
   };
 
-  const handleAdd = () => { if (!validateForm()) return; routeService.create(productId, buildRouteData()); onRefresh(); resetForm(); };
-  const handleUpdate = () => { if (!editingId || !validateForm()) return; routeService.update(productId, editingId, buildRouteData()); onRefresh(); resetForm(); };
-  const handleDelete = (routeId) => { if (!window.confirm('정말 삭제하시겠습니까?')) return; routeService.remove(productId, routeId); onRefresh(); };
+  const handleAdd = () => { if (hasBookings) { alert('예약이 있는 상품에는 노선을 추가할 수 없습니다.'); return; } if (!validateForm()) return; routeService.create(productId, buildRouteData()); onRefresh(); resetForm(); };
+  const handleUpdate = () => { if (hasBookings) { alert('예약이 있는 상품의 노선은 수정할 수 없습니다.'); return; } if (!editingId || !validateForm()) return; routeService.update(productId, editingId, buildRouteData()); onRefresh(); resetForm(); };
+  const handleDelete = (routeId) => { if (!window.confirm('정말 삭제하시겠습니까?')) return; const result = routeService.remove(productId, routeId); if (result.success) onRefresh(); else alert(result.message || '삭제할 수 없습니다.'); };
+  const handleSetInactive = (route) => { if (!window.confirm(`"${route.name}" 노선을 비활성 처리하시겠습니까? 예약된 고객은 취소만 가능합니다.`)) return; routeService.setInactive(productId, route.id); onRefresh(); };
   const handleToggleClose = (route) => {
-    if (route.status === ROUTE_STATUS.CLOSED) { routeService.reopen(productId, route.id); }
+    if (route.status === ROUTE_STATUS.CLOSED || route.status === ROUTE_STATUS.INACTIVE) { routeService.reopen(productId, route.id); }
     else { if (!window.confirm(`"${route.name}" 노선을 마감하시겠습니까?`)) return; routeService.close(productId, route.id); }
     onRefresh();
   };
@@ -100,18 +94,19 @@ function RoutesSection({ productId, routes, onRefresh }) {
           <label style={lbl}>출발지 주소</label>
           <input placeholder="예: 서울특별시 용산구 한강대로 405 서울역" value={form.departureAddress} onChange={(e) => setForm({ ...form, departureAddress: e.target.value })} style={inp} />
         </div>
+        {hasBookings && <p style={{ fontSize: 13, color: '#b45309', marginBottom: 12 }}>예약이 있는 상품은 노선 추가/수정/삭제가 제한됩니다. 비활성 처리만 가능합니다.</p>}
         <div style={{ display: 'flex', gap: 8 }}>
           {editingId ? (
-            <><button className="admin-btn admin-btn--primary" onClick={handleUpdate}>수정 저장</button><button className="admin-btn admin-btn--secondary" onClick={resetForm}>취소</button></>
+            <><button className="admin-btn admin-btn--primary" onClick={handleUpdate} disabled={hasBookings}>수정 저장</button><button className="admin-btn admin-btn--secondary" onClick={resetForm}>취소</button></>
           ) : (
-            <button className="admin-btn admin-btn--primary" onClick={handleAdd}>+ 노선 추가</button>
+            <button className="admin-btn admin-btn--primary" onClick={handleAdd} disabled={hasBookings}>+ 노선 추가</button>
           )}
         </div>
       </div>
       {routes.length === 0 ? (
         <div className="adm-card" style={{ textAlign: 'center', padding: 40, color: '#a0aec0' }}>등록된 노선이 없습니다. 위 폼에서 노선을 추가하세요.</div>
       ) : (
-        <div style={{ overflowX: 'auto' }}>
+        <div className="admin-table-scroll">
           <table className="admin-table">
             <thead><tr><th>유형</th><th>노선명</th><th>출발</th><th>도착</th><th style={{ textAlign: 'right' }}>가격</th><th style={{ textAlign: 'center' }}>좌석</th><th style={{ textAlign: 'center' }}>상태</th><th style={{ textAlign: 'center' }}>관리</th></tr></thead>
             <tbody>
@@ -119,16 +114,20 @@ function RoutesSection({ productId, routes, onRefresh }) {
                 const remaining = routeService.getRemaining(r);
                 const label = routeService.getStatusLabel(r);
                 const isClosed = r.status === ROUTE_STATUS.CLOSED;
+                const isInactive = r.status === ROUTE_STATUS.INACTIVE;
+                const isInactiveOrClosed = isClosed || isInactive;
+                const routeHasBookings = routeIdsWithBookings.has(r.id);
                 return (
-                  <tr key={r.id} style={{ opacity: isClosed ? 0.5 : 1 }}>
+                  <tr key={r.id} style={{ opacity: isInactiveOrClosed ? 0.5 : 1 }}>
                     <td>{r.tripType}</td><td>{r.name}</td>
                     <td style={{ fontSize: 13 }}>{r.departureTime || '-'}</td><td style={{ fontSize: 13 }}>{r.arrivalTime || '-'}</td>
                     <td style={{ textAlign: 'right' }}>{r.price.toLocaleString()}원</td>
                     <td style={{ textAlign: 'center' }}><span style={{ fontSize: 12 }}><b>{remaining}</b>/{r.seatCapacity}</span></td>
                     <td style={{ textAlign: 'center' }}><span style={{ display: 'inline-block', padding: '2px 10px', borderRadius: 12, fontSize: 12, fontWeight: 600, color: '#fff', background: label.color }}>{label.text}</span></td>
                     <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>
-                      <button className="admin-btn admin-btn--sm" style={{ background: isClosed ? '#38a169' : '#718096', color: '#fff' }} onClick={() => handleToggleClose(r)}>{isClosed ? '재개' : '마감'}</button>
-                      <button className="admin-btn admin-btn--sm" onClick={() => startEdit(r)}>수정</button>
+                      <button className="admin-btn admin-btn--sm" style={{ background: isInactiveOrClosed ? '#38a169' : '#718096', color: '#fff' }} onClick={() => handleToggleClose(r)}>{isInactiveOrClosed ? '재개' : '마감'}</button>
+                      {routeHasBookings && !isInactive && <button className="admin-btn admin-btn--sm" style={{ background: '#94a3b8', color: '#fff' }} onClick={() => handleSetInactive(r)}>비활성</button>}
+                      <button className="admin-btn admin-btn--sm" onClick={() => startEdit(r)} disabled={hasBookings}>수정</button>
                       <button className="admin-btn admin-btn--sm admin-btn--danger" onClick={() => handleDelete(r.id)}>삭제</button>
                     </td>
                   </tr>
@@ -148,7 +147,7 @@ function ReservationsSection({ productId }) {
   const bookings = bookingHistoryService.getByProductId(productId);
   if (bookings.length === 0) return <div className="adm-card" style={{ textAlign: 'center', padding: 40, color: '#a0aec0' }}>예약 내역이 없습니다.</div>;
   return (
-    <div style={{ overflowX: 'auto' }}>
+    <div className="admin-table-scroll">
       <table className="admin-table">
         <thead><tr><th>예약번호</th><th>예약자</th><th>연락처</th><th>노선</th><th>유형</th><th style={{ textAlign: 'center' }}>수량</th><th style={{ textAlign: 'right' }}>금액</th><th style={{ textAlign: 'center' }}>상태</th><th>일시</th></tr></thead>
         <tbody>
@@ -203,7 +202,7 @@ function SettingsSection({ product, onRefresh }) {
     setExposeError('');
     const p = productService.getById(product.id);
     if (p) { p.exposeStartAt = exposeStart; p.exposeEndAt = exposeEnd; }
-    try { localStorage.setItem('shuttlebus_db', JSON.stringify(JSON.parse(localStorage.getItem('shuttlebus_db') || '{}'))); } catch {}
+    try { localStorage.setItem('shuttlebus_db', JSON.stringify(JSON.parse(localStorage.getItem('shuttlebus_db') || '{}'))); } catch { /* ignore */ }
     const raw = localStorage.getItem('shuttlebus_db');
     if (raw) {
       const db = JSON.parse(raw);
@@ -353,15 +352,15 @@ export default function ProductDetail() {
   const product = productService.getById(id);
   if (!product) {
     return (
-      <div style={{ padding: 40, textAlign: 'center' }}>
-        <p style={{ fontSize: 18, color: '#718096', marginBottom: 16 }}>상품을 찾을 수 없습니다.</p>
-        <Link to="/admin/products" style={{ color: '#1a73e8' }}>목록으로 돌아가기</Link>
+      <div className="adm-page adm-page--not-found">
+        <p className="adm-page--error__text">상품을 찾을 수 없습니다.</p>
+        <Link to="/admin/products" className="adm-page--error__link">목록으로 돌아가기</Link>
       </div>
     );
   }
 
   const routes = routeService.getByProductId(id);
-  const status = getExposureStatus(product);
+  const status = productService.getExposureStatusForAdmin(product);
   const dateDisplay = productService.getDateDisplay(product);
   const bookings = bookingHistoryService.getByProductId(id);
   const activeBookings = bookings.filter((b) => b.status === BOOKING_STATUS.CONFIRMED);
@@ -420,7 +419,7 @@ export default function ProductDetail() {
         ))}
       </div>
 
-      {tab === 'routes' && <RoutesSection productId={id} routes={routes} onRefresh={() => refresh((n) => n + 1)} />}
+      {tab === 'routes' && <RoutesSection productId={id} routes={routes} onRefresh={() => refresh((n) => n + 1)} hasBookings={activeBookings.length > 0} routeIdsWithBookings={new Set(activeBookings.map((b) => b.routeId))} />}
       {tab === 'reservations' && <ReservationsSection productId={id} />}
       {tab === 'settings' && <SettingsSection product={product} onRefresh={() => refresh((n) => n + 1)} />}
     </div>

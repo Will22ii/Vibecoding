@@ -99,6 +99,15 @@ export default function CheckoutConfirm() {
     );
   }
 
+  if (!liveProduct.dates || liveProduct.dates.length === 0) {
+    return (
+      <div className="page" style={{ textAlign: 'center', paddingTop: 60 }}>
+        <p style={{ marginBottom: 12, color: '#666' }}>일정이 없는 상품은 예약할 수 없습니다.</p>
+        <Link to="/" style={{ color: '#1a73e8', fontWeight: 600 }}>홈으로 돌아가기</Link>
+      </div>
+    );
+  }
+
   const remaining = getRemaining(liveRoute);
   const bookable = isBookable(liveRoute) && remaining >= quantity;
   const total = liveRoute.price * quantity;
@@ -117,27 +126,35 @@ export default function CheckoutConfirm() {
         paymentLock.current = false;
         return;
       }
-      const booking = bookingHistoryService.add({
-        productId: liveProduct.id,
-        productTitle: liveProduct.title,
-        productDate: selectedDate || (liveProduct.dates?.[0] ?? ''),
-        productVenue: liveProduct.venue,
-        tripType,
-        routeId: liveRoute.id,
-        routeName: liveRoute.name,
-        quantity,
-        unitPrice: liveRoute.price,
-        totalPrice: total,
-        buyerName: buyer.buyerName,
-        buyerPhone: buyer.buyerPhone,
-        buyerEmail: buyer.buyerEmail || '',
-        departureTime: liveRoute.departureTime || '',
-        arrivalTime: liveRoute.arrivalTime || '',
-        returnDepartureTime: liveRoute.returnDepartureTime || '',
-        returnArrivalTime: liveRoute.returnArrivalTime || '',
-        departureAddress: liveRoute.departureAddress || '',
-      });
-      navigate(`/mypage/booking/${booking.id}`, { state: { justBooked: true } });
+      try {
+        const booking = bookingHistoryService.add({
+          productId: liveProduct.id,
+          productTitle: liveProduct.title,
+          productDate: selectedDate || (liveProduct.dates?.[0] ?? ''),
+          productVenue: liveProduct.venue,
+          tripType,
+          routeId: liveRoute.id,
+          routeName: liveRoute.name,
+          quantity,
+          unitPrice: liveRoute.price,
+          totalPrice: total,
+          buyerName: buyer.buyerName,
+          buyerPhone: buyer.buyerPhone,
+          buyerEmail: buyer.buyerEmail || '',
+          departureTime: liveRoute.departureTime || '',
+          arrivalTime: liveRoute.arrivalTime || '',
+          returnDepartureTime: liveRoute.returnDepartureTime || '',
+          returnArrivalTime: liveRoute.returnArrivalTime || '',
+          departureAddress: liveRoute.departureAddress || '',
+        });
+        navigate(`/mypage/booking/${booking.id}`, { state: { justBooked: true } });
+      } catch (err) {
+        reservationService.cancel(liveProduct.id, liveRoute.id, quantity);
+        alert('예약 저장에 실패했습니다. 좌석은 다시 확보되었습니다. 다시 시도해 주세요.');
+      } finally {
+        setSubmitting(false);
+        paymentLock.current = false;
+      }
     }, 1000);
   };
 

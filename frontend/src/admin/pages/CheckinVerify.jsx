@@ -16,28 +16,13 @@ const UI = {
 
 export default function CheckinVerify() {
   const [bookingIdInput, setBookingIdInput] = useState('');
-  const [result, setResult] = useState({ status: R.IDLE, message: '', booking: null });
+  const [result, setResult] = useState({ status: R.IDLE, message: '', booking: null, searchResults: null });
 
-  const handleVerify = (e) => {
-    e.preventDefault();
-    const trimmedId = bookingIdInput.trim();
-
-    if (!trimmedId) {
-      setResult({ status: R.ERROR, message: '예약번호를 입력해주세요.' });
-      return;
-    }
-
-    const booking = bookingHistoryService.getById(trimmedId);
-    if (!booking) {
-      setResult({ status: R.ERROR, message: `예약번호 "${trimmedId}"를 찾을 수 없습니다.` });
-      return;
-    }
-
+  const performCheckIn = (booking) => {
     if (booking.status === bookingHistoryService.BOOKING_STATUS.CANCELLED) {
       setResult({ status: R.ERROR, message: '취소된 예약입니다. 체크인할 수 없습니다.' });
       return;
     }
-
     if (booking.checkedIn) {
       setResult({
         status: R.ALREADY,
@@ -46,29 +31,58 @@ export default function CheckinVerify() {
       });
       return;
     }
-
-    const res = bookingHistoryService.checkIn(trimmedId);
+    const res = bookingHistoryService.checkIn(booking.id);
     if (!res.success) {
       setResult({ status: R.ERROR, message: res.message });
       return;
     }
-
     setResult({ status: R.SUCCESS, message: '체크인이 완료되었습니다.', booking: res.booking });
+  };
+
+  const handleVerify = (e) => {
+    e.preventDefault();
+    const trimmedId = bookingHistoryService.normalizeBookingId(bookingIdInput);
+    if (!trimmedId) {
+      setResult({ status: R.ERROR, message: '예약번호·이름·연락처를 입력해주세요.' });
+      return;
+    }
+
+    let booking = bookingHistoryService.getById(trimmedId);
+    if (!booking) {
+      const searchResults = bookingHistoryService.searchBookings(trimmedId);
+      if (searchResults.length === 0) {
+        setResult({ status: R.ERROR, message: `"${trimmedId}"와 일치하는 예약을 찾을 수 없습니다.` });
+        return;
+      }
+      if (searchResults.length === 1) {
+        booking = searchResults[0];
+      } else {
+        setResult({
+          status: R.IDLE,
+          message: '',
+          booking: null,
+          searchResults,
+        });
+        return;
+      }
+    }
+
+    performCheckIn(booking);
   };
 
   const handleReset = () => {
     setBookingIdInput('');
-    setResult({ status: R.IDLE, message: '', booking: null });
+    setResult({ status: R.IDLE, message: '', booking: null, searchResults: null });
   };
 
   const ui = UI[result.status];
-  const showResult = result.status !== R.IDLE;
+  const showResult = result.status !== R.IDLE || (result.searchResults && result.searchResults.length > 0);
 
   return (
     <div style={{ padding: 20, maxWidth: 560, margin: '0 auto' }}>
       <h1 style={{ fontSize: 20, fontWeight: 700, marginBottom: 4 }}>탑승 체크인</h1>
       <p style={{ fontSize: 13, color: '#a0aec0', marginBottom: 24 }}>
-        고객의 QR코드를 스캔하거나 예약번호를 입력하여 탑승을 확인합니다.
+        예약번호·예약자명·연락처로 검색 가능합니다. (대소문자 구분 없음)
       </p>
 
       <form onSubmit={handleVerify}>
@@ -104,7 +118,24 @@ export default function CheckinVerify() {
         </div>
       </form>
 
-      {showResult && (
+      {showResult && result.searchResults && result.searchResults.length > 1 && (
+        <div className="av-result av-result--search" style={{ marginBottom: 20 }}>
+          <div style={{ fontSize: 16, fontWeight: 700, marginBottom: 12 }}>여러 건 발견 ({result.searchResults.length})</div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+            {result.searchResults.map((b) => (
+              <div key={b.id} style={{ background: '#fff', borderRadius: 12, padding: 14, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+                <div style={{ fontSize: 13 }}>
+                  <span style={{ fontFamily: 'monospace', fontWeight: 600 }}>{b.id}</span>
+                  <span style={{ color: '#64748b', marginLeft: 8 }}>{b.buyerName} · {b.productTitle}</span>
+                </div>
+                <button type="button" className="admin-btn admin-btn--primary admin-btn--sm" onClick={() => { setBookingIdInput(b.id); performCheckIn(b); }}>선택하여 체크인</button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {showResult && !result.searchResults && (
         <div className={`av-result ${ui.cls}`}>
           <div className="av-result__icon">{ui.icon}</div>
           <div style={{ fontSize: 18, fontWeight: 700, marginBottom: 8 }}>{ui.title}</div>

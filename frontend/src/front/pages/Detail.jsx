@@ -73,13 +73,7 @@ function BookingModal({ product, open, onClose, onComplete }) {
   const futureDates = (product.dates || []).filter((d) => d >= today);
 
   useEffect(() => {
-    if (open) {
-      setTripType('');
-      setSelectedDate('');
-      setSelectedRouteId('');
-      setQuantity(1);
-      document.body.style.overflow = 'hidden';
-    }
+    if (open) document.body.style.overflow = 'hidden';
     return () => { document.body.style.overflow = ''; };
   }, [open]);
 
@@ -351,6 +345,7 @@ export default function Detail() {
 
       {/* Booking Modal */}
       <BookingModal
+        key={modalOpen ? 'open' : 'closed'}
         product={product}
         open={modalOpen}
         onClose={() => setModalOpen(false)}

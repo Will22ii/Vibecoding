@@ -1,16 +1,8 @@
 import { Link } from 'react-router-dom';
 import * as productService from '../../services/productService';
-import * as routeService from '../../services/routeService';
 import * as bookingHistoryService from '../../services/bookingHistoryService';
 
 const { BOOKING_STATUS } = bookingHistoryService;
-
-function getProductExposureStatus(product) {
-  if (product.active === false) return { text: '비활성', cls: 'adm-badge--off' };
-  if (productService.isExpired(product)) return { text: '종료', cls: 'adm-badge--off' };
-  if (productService.isExposed(product)) return { text: '노출중', cls: 'adm-badge--live' };
-  return { text: '노출 예정', cls: 'adm-badge--soon' };
-}
 
 export default function Dashboard() {
   const products = productService.getAll();
@@ -19,12 +11,6 @@ export default function Dashboard() {
   const cancelledBookings = allBookings.filter((b) => b.status === BOOKING_STATUS.CANCELLED);
   const checkedInBookings = activeBookings.filter((b) => b.checkedIn);
   const totalRevenue = activeBookings.reduce((s, b) => s + b.totalPrice, 0);
-
-  const allRoutes = products.flatMap((p) => routeService.getByProductId(p.id));
-  const hasProduct = products.length > 0;
-  const hasRoute = allRoutes.length > 0;
-  const hasBooking = allBookings.length > 0;
-  const hasCheckin = checkedInBookings.length > 0;
 
   const today = new Date().toISOString().slice(0, 10);
   const todayEnd = new Date();
@@ -35,15 +21,6 @@ export default function Dashboard() {
     if (p.active === false) return false;
     return (p.dates || []).some((d) => d >= today && d <= weekEnd);
   });
-
-  const onboarding = [
-    { done: hasProduct, label: '상품 1개 등록하기', to: '/admin/products', desc: '셔틀 상품을 등록하세요' },
-    { done: hasRoute, label: '노선 1개 등록하기', to: hasProduct ? `/admin/products/${products[0]?.id}` : '/admin/products', desc: '상품에 셔틀 노선을 추가하세요' },
-    { done: hasBooking, label: '테스트 예약 1건 생성하기', to: '/', desc: '사용자 페이지에서 예약을 테스트하세요' },
-    { done: hasCheckin, label: '체크인 1건 처리하기', to: '/admin/checkin', desc: '예약번호로 체크인을 확인하세요' },
-  ];
-  const onboardingDone = onboarding.filter((o) => o.done).length;
-  const showOnboarding = onboardingDone < 4;
 
   const kpiCards = [
     { label: '등록 상품', value: products.length, unit: '개', color: '#1a73e8', bg: '#eff6ff' },
@@ -61,38 +38,6 @@ export default function Dashboard() {
         <p className="adm-page__desc">셔틀버스 운영 현황을 한눈에 확인하세요.</p>
       </div>
 
-      {/* Onboarding */}
-      {showOnboarding && (
-        <div className="adm-section">
-          <div className="adm-card">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
-              <div>
-                <h2 className="adm-card__title" style={{ marginBottom: 4 }}>시작하기</h2>
-                <p style={{ fontSize: 13, color: '#718096', margin: 0 }}>운영을 시작하려면 아래 항목을 완료하세요.</p>
-              </div>
-              <span style={{ fontSize: 13, fontWeight: 700, color: '#1a73e8' }}>{onboardingDone}/4</span>
-            </div>
-            <div className="adm-progress">
-              <div className="adm-progress__fill" style={{ width: `${(onboardingDone / 4) * 100}%` }} />
-            </div>
-            <div className="adm-checklist">
-              {onboarding.map((item) => (
-                <Link to={item.to} key={item.label} className={`adm-checklist__item ${item.done ? 'adm-checklist__item--done' : ''}`}>
-                  <span className="adm-checklist__check">
-                    {item.done ? '✓' : ''}
-                  </span>
-                  <div className="adm-checklist__body">
-                    <div className="adm-checklist__label">{item.label}</div>
-                    <div className="adm-checklist__desc">{item.desc}</div>
-                  </div>
-                  {!item.done && <span className="adm-checklist__arrow">→</span>}
-                </Link>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* KPI */}
       <div className="adm-section">
         <div className="adm-kpi-grid">
@@ -109,19 +54,19 @@ export default function Dashboard() {
 
       {/* Product Summary Table */}
       <div className="adm-section">
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+        <div className="adm-section__header">
           <h2 className="adm-section__title">상품별 요약</h2>
           <Link to="/admin/products" className="adm-link">전체 보기 →</Link>
         </div>
 
         {products.length === 0 ? (
-          <div className="adm-card" style={{ textAlign: 'center', padding: '40px 20px', color: '#a0aec0' }}>
-            등록된 상품이 없습니다. 상품을 등록하여 운영을 시작하세요.
+          <div className="adm-card adm-card--empty">
+            <span className="adm-card--empty__text">등록된 상품이 없습니다. 상품을 등록하여 운영을 시작하세요.</span>
           </div>
         ) : (
-          <div className="adm-card" style={{ padding: 0, overflow: 'hidden' }}>
-            <div style={{ overflowX: 'auto' }}>
-              <table className="admin-table" style={{ marginBottom: 0 }}>
+          <div className="adm-card adm-card--table">
+            <div className="admin-table-scroll">
+              <table className="admin-table">
                 <thead>
                   <tr>
                     <th>상품명</th>
@@ -134,7 +79,7 @@ export default function Dashboard() {
                 </thead>
                 <tbody>
                   {products.map((p) => {
-                    const status = getProductExposureStatus(p);
+                    const status = productService.getExposureStatusForAdmin(p);
                     const bookings = bookingHistoryService.getByProductId(p.id);
                     const active = bookings.filter((b) => b.status === BOOKING_STATUS.CONFIRMED);
                     const revenue = active.reduce((s, b) => s + b.totalPrice, 0);
@@ -164,3 +109,4 @@ export default function Dashboard() {
     </div>
   );
 }
+

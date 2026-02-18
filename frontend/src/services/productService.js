@@ -10,6 +10,7 @@ import {
   getProductById,
   addProduct,
   setProductActive,
+  createProductWithRoutes as dbCreateProductWithRoutes,
 } from '../data/mockDB';
 
 export function getAll() {
@@ -26,6 +27,13 @@ export function getById(id) {
 
 export function create(productData) {
   return addProduct(productData);
+}
+
+/**
+ * Create product + routes in one step (unified flow). Input: { meta, schedule, routeConfigs }.
+ */
+export function createWithRoutes(input) {
+  return dbCreateProductWithRoutes(input);
 }
 
 export function activate(productId) {
@@ -74,4 +82,23 @@ export function getDateDisplay(product) {
   if (!product?.dates?.length) return '-';
   if (product.dates.length === 1) return product.dates[0];
   return `${product.dates[0]} ~ ${product.dates[product.dates.length - 1]}`;
+}
+
+/** 노출 상태 텍스트 (고객/어드민 공통) */
+export function getExposureStatusText(product) {
+  if (!product) return '종료';
+  if (product.active === false) return '비활성';
+  if (isExpired(product)) return '종료';
+  if (isExposed(product)) return '노출중';
+  return '노출 예정';
+}
+
+/** 어드민용: 노출 상태 텍스트 + 뱃지 CSS 클래스 */
+export function getExposureStatusForAdmin(product) {
+  const text = getExposureStatusText(product);
+  const cls =
+    text === '노출중' ? 'adm-badge--live' :
+    text === '노출 예정' ? 'adm-badge--soon' :
+    'adm-badge--off';
+  return { text, cls };
 }

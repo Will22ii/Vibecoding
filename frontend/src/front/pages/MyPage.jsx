@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import * as productService from '../../services/productService';
 import * as wishlistService from '../../services/wishlistService';
 import * as bookingHistoryService from '../../services/bookingHistoryService';
@@ -169,7 +169,8 @@ function WishlistTab() {
 }
 
 export default function MyPage() {
-  const [tab, setTab] = useState('booking');
+  const [searchParams] = useSearchParams();
+  const [tab, setTab] = useState(searchParams.get('tab') === 'wishlist' ? 'wishlist' : 'booking');
 
   const bookingCount = bookingHistoryService.getAll().filter((b) => b.status === BOOKING_STATUS.CONFIRMED).length;
   const wishlistCount = wishlistService.getAll().length;

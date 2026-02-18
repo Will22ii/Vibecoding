@@ -110,7 +110,7 @@ function ProductCard({ product, onWishlistChange }) {
       </div>{/* card__thumb */}
 
       {/* 정보 */}
-      <div style={{ padding: '14px 14px 16px' }}>
+      <div className="card__body">
         <div
           style={{
             fontSize: 15,
