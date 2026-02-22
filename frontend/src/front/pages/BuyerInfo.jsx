@@ -132,8 +132,11 @@ export default function BuyerInfo() {
   };
 
   return (
-    <div style={{ maxWidth: 600, margin: '0 auto', background: '#f5f6f8', minHeight: '100vh', paddingBottom: 90 }}>
-      <div style={{ padding: '20px 16px 0' }}>
+    <div className="checkout-page page-wrapper">
+      <div
+        className="checkout-page__content content-scroll"
+        style={{ padding: '20px 16px 0', paddingBottom: 'calc(var(--checkout-bottom-height) + 80px)' }}
+      >
         <StepIndicator current={1} />
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '20px 0 8px' }}>
@@ -170,8 +173,8 @@ export default function BuyerInfo() {
           </div>
         </div>
 
-        {/* 예약자 정보 */}
-        <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 20, marginBottom: 24 }}>
+        {/* 예약자 정보 — 하단 여백으로 이메일(선택)까지 스크롤 시 고정 버튼 위에 보이도록 */}
+        <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 20, marginBottom: 32 }}>
           <h2 style={{ fontSize: 16, fontWeight: 700, marginBottom: 20, color: '#1a1a2e' }}>예약자 정보</h2>
           {fieldError && <p style={{ fontSize: 13, color: '#e53e3e', marginBottom: 12 }}>{fieldError}</p>}
 
@@ -193,12 +196,12 @@ export default function BuyerInfo() {
         </div>
       </div>
 
-      <div className="sticky-bottom">
+      <div className="checkout-page__bottom bottom-action">
         <button
-          className="btn btn--primary"
+          className="btn btn--blue"
           onClick={handleNext}
           disabled={!filled}
-          style={filled ? { background: '#1a73e8' } : {}}
+          style={filled ? { background: '#1a73e8', width: '100%' } : { width: '100%', background: '#94a3b8' }}
         >
           {filled ? '결제 단계로' : '예약자 정보를 입력해주세요'}
         </button>

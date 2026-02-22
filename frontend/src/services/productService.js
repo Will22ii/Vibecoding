@@ -89,7 +89,10 @@ export async function getById(id) {
   if (import.meta.env.DEV) {
     console.debug('[productService.getById]', { id: productId, hasData: !!data, error: error?.message });
   }
-  if (error) throw error;
+  if (error) {
+    if (import.meta.env.DEV) console.warn('[productService.getById] Supabase error', error);
+    return null;
+  }
   const mapped = data ? mapRow(data) : null;
   if (mapped && !Array.isArray(mapped.routes)) mapped.routes = [];
   if (mapped?.routes) mapped.routes.forEach(setRouteRemaining);

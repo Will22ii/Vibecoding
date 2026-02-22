@@ -14,13 +14,22 @@ const BOOKING_STATUS_MAP = {
   [BOOKING_STATUS.FAILED]: { text: '실패', cssClass: 'badge--closed' },
 };
 
-function BookingsTab() {
+function BookingsTab({ location, navigate }) {
   const [bookings, setBookings] = useState([]);
   const [loading, setLoading] = useState(true);
+  const justBooked = location?.state?.justBooked === true;
 
   useEffect(() => {
     bookingHistoryService.getAll().then(setBookings).catch(() => setBookings([])).finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    if (!navigate || !justBooked || loading || bookings.length === 0) return;
+    const firstId = bookings[0]?.id;
+    if (firstId) {
+      navigate(`/reservations/booking/${firstId}`, { state: { justBooked: true }, replace: true });
+    }
+  }, [justBooked, loading, bookings, navigate]);
 
   const refresh = () => {
     bookingHistoryService.getAll().then(setBookings).catch(() => setBookings([]));
@@ -165,7 +174,7 @@ export default function Reservations() {
         </button>
       </div>
 
-      {tab === 'bookings' ? <BookingsTab /> : <WishlistTab />}
+      {tab === 'bookings' ? <BookingsTab location={location} navigate={navigate} /> : <WishlistTab />}
     </div>
   );
 }

@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import * as productService from '../../services/productService';
 import ProductCard from '../components/ProductCard';
+import HeroSlider from '../components/HeroSlider';
 import { useWishlist } from '../../hooks/useWishlist';
 
 export default function Home() {
@@ -19,10 +20,7 @@ export default function Home() {
 
   return (
     <div className="page">
-      <div className="home-banner" style={{ marginBottom: 24, borderRadius: 16, overflow: 'hidden', background: 'linear-gradient(135deg, #667eea 0%, #764ba2 100%)', padding: 24, color: '#fff' }}>
-        <h1 style={{ fontSize: 22, fontWeight: 800, marginBottom: 4 }}>셔틀버스</h1>
-        <p style={{ fontSize: 14, opacity: 0.95 }}>콘서트·페스티벌·스포츠 행사 셔틀 예약</p>
-      </div>
+      <HeroSlider products={products} />
 
       {upcoming.length > 0 && (
         <section style={{ marginBottom: 28 }}>

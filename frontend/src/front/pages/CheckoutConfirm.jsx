@@ -4,14 +4,31 @@ import * as productService from '../../services/productService';
 import * as bookingHistoryService from '../../services/bookingHistoryService';
 import { isBookable } from '../../services/routeService';
 
-/** Map RPC/service error messages to user-friendly Korean. */
+/**
+ * Map RPC/service error messages to user-friendly Korean.
+ * Only show seat message when error is clearly seat-related (avoid mapping auth/RLS/network to seat).
+ */
 function getBookingErrorMessage(err) {
-  const msg = (err?.message || String(err)).toLowerCase();
-  if (msg.includes('not enough') || msg.includes('insufficient') || msg.includes('잔여') || msg.includes('seat')) return '잔여 좌석이 부족합니다. 수량을 확인한 뒤 다시 시도해 주세요.';
+  const raw = err?.message || String(err);
+  const msg = raw.toLowerCase();
+  if (import.meta.env.DEV) console.debug('[CheckoutConfirm] booking error', { raw, msg });
+
+  /* (E) Auth/permission/network: do NOT map to seat */
+  if (msg.includes('insufficient') && (msg.includes('permission') || msg.includes('role') || msg.includes('right'))) return '권한이 없습니다. 로그인 상태를 확인한 뒤 다시 시도해 주세요.';
+  if (msg.includes('jwt') || msg.includes('session') || msg.includes('unauthorized') || msg.includes('auth')) return '로그인 세션이 만료되었을 수 있습니다. 다시 로그인해 주세요.';
+  if (msg.includes('row level security') || msg.includes('rls') || msg.includes('policy')) return '접근이 제한되었습니다. 관리자에게 문의하세요.';
+  if (msg.includes('fetch') || msg.includes('network') || msg.includes('failed to fetch')) return '네트워크 오류가 발생했습니다. 연결을 확인한 뒤 다시 시도해 주세요.';
+
+  /* Seat-related only when clearly about seats/capacity (RPC insufficient_seats) */
+  if (msg.includes('insufficient_seats') || msg.includes('insufficient seats')) return '잔여 좌석이 부족합니다. 수량을 확인한 뒤 다시 시도해 주세요.';
+  if (msg.includes('not enough') && msg.includes('seat')) return '잔여 좌석이 부족합니다. 수량을 확인한 뒤 다시 시도해 주세요.';
+  if (msg.includes('insufficient seat') || msg.includes('insufficient capacity')) return '잔여 좌석이 부족합니다. 수량을 확인한 뒤 다시 시도해 주세요.';
+  if (msg.includes('잔여') && (msg.includes('좌석') || msg.includes('부족'))) return '잔여 좌석이 부족합니다. 수량을 확인한 뒤 다시 시도해 주세요.';
   if (msg.includes('not bookable') || msg.includes('bookable') || msg.includes('예약할 수 없')) return '현재 예약할 수 없는 노선입니다.';
   if (msg.includes('sold out') || msg.includes('매진')) return '해당 노선은 매진되었습니다.';
   if (msg.includes('closed') || msg.includes('마감')) return '예약이 마감된 노선입니다.';
-  return err?.message || '예약에 실패했습니다. 다시 시도해 주세요.';
+
+  return raw || '예약에 실패했습니다. 다시 시도해 주세요.';
 }
 
 function StepIndicator({ current }) {
@@ -95,16 +112,17 @@ export default function CheckoutConfirm() {
   const expired = liveProduct ? productService.isExpired(liveProduct) : false;
   const exposed = liveProduct ? productService.isExposed(liveProduct) : false;
 
-  if (import.meta.env.DEV && liveRoute) {
-    console.debug('[CheckoutConfirm] full route object', JSON.stringify({
-      id: liveRoute.id,
-      seatCapacity: liveRoute.seatCapacity,
-      seat_capacity: liveRoute.seat_capacity,
+  if (import.meta.env.DEV) {
+    if (!liveRoute) console.debug('[CheckoutConfirm] (B/C) no liveRoute yet', { liveProduct: !!liveProduct, stateRouteId: stateRoute?.id });
+    else console.debug('[CheckoutConfirm] (A) route loaded', {
+      routeId: liveRoute.id,
+      seatCapacity: liveRoute.seatCapacity ?? liveRoute.seat_capacity,
       reserved: liveRoute.reserved,
       remaining: liveRoute.remaining,
-      keys: Object.keys(liveRoute || {}),
-    }));
-    console.debug('[CheckoutConfirm] derived', { remaining, quantity, bookableCheck: liveRoute ? remaining >= quantity : 'no route' });
+      derivedRemaining: remaining,
+      quantity,
+      bookableCheck: remaining >= quantity,
+    });
   }
 
   if (liveProduct === null) {
@@ -192,9 +210,16 @@ export default function CheckoutConfirm() {
           returnArrivalTime: liveRoute.returnArrivalTime || '',
           departureAddress: liveRoute.departureAddress || '',
         });
+        const bookingId = booking?.id ?? booking?.Id ?? (booking && typeof booking.id !== 'undefined' ? booking.id : null);
+        if (bookingId) {
+          const updated = await productService.getById(liveProduct.id).catch(() => null);
+          if (updated) setLiveProduct(updated);
+          navigate(`/reservations/booking/${String(bookingId).trim()}`, { state: { justBooked: true } });
+          return;
+        }
         const updated = await productService.getById(liveProduct.id).catch(() => null);
         if (updated) setLiveProduct(updated);
-        navigate(`/reservations/booking/${booking.id}`, { state: { justBooked: true } });
+        navigate('/reservations/bookings', { state: { justBooked: true }, replace: true });
       } catch (err) {
         setSubmitError(getBookingErrorMessage(err));
       } finally {

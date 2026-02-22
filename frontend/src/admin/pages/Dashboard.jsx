@@ -58,7 +58,8 @@ export default function Dashboard() {
   }, []);
 
   const m = metrics || {};
-  const fillRatePct = typeof m.fillRatePct === 'number' && !Number.isNaN(m.fillRatePct) ? m.fillRatePct : 0;
+  const fillRateNum = typeof m.fillRatePct === 'number' && !Number.isNaN(m.fillRatePct) ? m.fillRatePct : 0;
+  const fillRatePct = Number(fillRateNum).toFixed(1);
   const revenue = typeof m.revenue === 'number' && !Number.isNaN(m.revenue) ? m.revenue : 0;
   const kpiCards = [
     { label: '총 좌석', value: (m.totalSeats ?? 0).toLocaleString(), unit: '석', color: '#1a73e8', bg: '#eff6ff' },
@@ -113,56 +114,78 @@ export default function Dashboard() {
             </div>
           </div>
 
-          {/* Route-level occupancy chart */}
+          {/* Route-level occupancy grouped by product */}
           <div className="adm-section">
-            <h2 className="adm-section__title">노선별 탑승률</h2>
+            <h2 className="adm-section__title">노선별 탑승률 (상품별)</h2>
             {routeOccupancy.length === 0 ? (
               <div className="adm-card adm-card--empty">
                 <span className="adm-card--empty__text">노선이 없습니다.</span>
               </div>
             ) : (
               <div className="adm-card" style={{ padding: 16 }}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-                  {routeOccupancy.slice(0, 20).map((r) => (
-                    <div key={r.routeId} style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                      <div style={{ flex: '1 1 200px', minWidth: 0 }}>
-                        <div style={{ fontSize: 13, fontWeight: 600, color: '#1e293b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.routeName}>
-                          {r.routeName}
+                {(() => {
+                  const byProduct = {};
+                  routeOccupancy.forEach((r) => {
+                    const key = String(r.productId ?? r.productTitle ?? 'unknown');
+                    if (!byProduct[key]) {
+                      const title = (r.productTitle && r.productTitle.trim()) ? r.productTitle : (r.productId ? '상품명 없음' : '노선만 존재');
+                      byProduct[key] = { productId: r.productId, productTitle: title, routes: [] };
+                    }
+                    byProduct[key].routes.push(r);
+                  });
+                  const groups = Object.values(byProduct);
+                  return (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+                      {groups.map((group) => (
+                        <div key={group.productId ?? group.productTitle}>
+                          <div style={{ marginBottom: 10, paddingBottom: 6, borderBottom: '1px solid #e2e8f0' }}>
+                            <Link to={group.productId ? `/admin/products/${group.productId}` : '/admin/products'} style={{ fontSize: 15, fontWeight: 700, color: '#1e293b' }}>
+                              {group.productTitle}
+                            </Link>
+                          </div>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                            {group.routes.map((r) => (
+                              <div key={r.routeId} style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', paddingLeft: 12 }}>
+                                <div style={{ flex: '1 1 200px', minWidth: 0 }}>
+                                  <div style={{ fontSize: 13, fontWeight: 600, color: '#475569', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.routeName}>
+                                    {r.routeName}
+                                  </div>
+                                </div>
+                                <div style={{ width: 120, flexShrink: 0 }}>
+                                  {(() => {
+                                    const cap = r.seatCapacity ?? 0;
+                                    const res = r.reserved ?? 0;
+                                    const pct = cap > 0 ? Math.min(100, (res / cap) * 100) : 0;
+                                    const displayPct = (typeof r.fillRatePct === 'number' && !Number.isNaN(r.fillRatePct) ? r.fillRatePct : pct);
+                                    const displayPctStr = Number(displayPct).toFixed(1); // 소수 1자리 통일
+                                    return (
+                                      <>
+                                        <div style={{ height: 8, background: '#e2e8f0', borderRadius: 4, overflow: 'hidden' }}>
+                                          <div
+                                            style={{
+                                              width: `${pct}%`,
+                                              height: '100%',
+                                              background: pct >= 90 ? '#dc2626' : pct >= 50 ? '#f59e0b' : '#22c55e',
+                                              borderRadius: 4,
+                                              transition: 'width 0.2s',
+                                            }}
+                                          />
+                                        </div>
+                                        <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
+                                          {res}/{cap} · {displayPctStr}%
+                                        </div>
+                                      </>
+                                    );
+                                  })()}
+                                </div>
+                              </div>
+                            ))}
+                          </div>
                         </div>
-                        <div style={{ fontSize: 11, color: '#64748b' }}>{r.productTitle}</div>
-                      </div>
-                      <div style={{ width: 120, flexShrink: 0 }}>
-                        {(() => {
-                          const cap = r.seatCapacity ?? 0;
-                          const res = r.reserved ?? 0;
-                          const pct = cap > 0 ? Math.min(100, (res / cap) * 100) : 0;
-                          const displayPct = typeof r.fillRatePct === 'number' && !Number.isNaN(r.fillRatePct) ? r.fillRatePct : pct;
-                          return (
-                            <>
-                              <div style={{ height: 8, background: '#e2e8f0', borderRadius: 4, overflow: 'hidden' }}>
-                                <div
-                                  style={{
-                                    width: `${pct}%`,
-                                    height: '100%',
-                                    background: pct >= 90 ? '#dc2626' : pct >= 50 ? '#f59e0b' : '#22c55e',
-                                    borderRadius: 4,
-                                    transition: 'width 0.2s',
-                                  }}
-                                />
-                              </div>
-                              <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
-                                {res}/{cap} · {displayPct}%
-                              </div>
-                            </>
-                          );
-                        })()}
-                      </div>
+                      ))}
                     </div>
-                  ))}
-                  {routeOccupancy.length > 20 && (
-                    <p style={{ fontSize: 12, color: '#94a3b8', margin: 0 }}>상위 20개 노선만 표시</p>
-                  )}
-                </div>
+                  );
+                })()}
               </div>
             )}
           </div>

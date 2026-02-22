@@ -297,18 +297,24 @@ export default function ProductCreate() {
           </div>
           <div className="policy-field">
             <label className="policy-field__label">상세 이미지</label>
+            <p style={{ fontSize: 12, color: '#718096', marginBottom: 6 }}>여러 장 추가 가능. 순서는 상품 상세 페이지 노출 순서입니다.</p>
             <input ref={detailRef} type="file" accept="image/*" multiple style={{ display: 'none' }} onChange={async (e) => {
               const files = Array.from(e.target.files || []);
               const urls = await Promise.all(files.map(fileToDataUrl));
               setMeta((m) => ({ ...m, detailImages: [...m.detailImages, ...urls] }));
             }} />
-            <button type="button" className="admin-btn admin-btn--secondary" onClick={() => detailRef.current?.click()}>파일 선택</button>
+            <button type="button" className="admin-btn admin-btn--secondary" onClick={() => detailRef.current?.click()}>이미지 추가</button>
             {meta.detailImages?.length > 0 && (
-              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
+              <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
                 {meta.detailImages.map((img, i) => (
-                  <div key={i} style={{ position: 'relative' }}>
+                  <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 8, background: '#f8fafc', borderRadius: 8, border: '1px solid #e2e8f0' }}>
+                    <span style={{ fontSize: 12, fontWeight: 600, color: '#64748b', minWidth: 24 }}>{i + 1}</span>
                     <ImageWithFallback src={img} alt="" style={{ width: 72, height: 72, objectFit: 'cover', borderRadius: 6 }} />
-                    <button type="button" style={{ position: 'absolute', top: 2, right: 2, width: 20, height: 20, borderRadius: '50%', border: 'none', background: '#e53e3e', color: '#fff', cursor: 'pointer', fontSize: 12 }} onClick={() => setMeta((m) => ({ ...m, detailImages: m.detailImages.filter((_, j) => j !== i) }))}>×</button>
+                    <div style={{ display: 'flex', gap: 4 }}>
+                      <button type="button" className="admin-btn admin-btn--secondary" style={{ padding: '4px 8px', fontSize: 12 }} disabled={i === 0} onClick={() => setMeta((m) => { const arr = [...m.detailImages]; [arr[i - 1], arr[i]] = [arr[i], arr[i - 1]]; return { ...m, detailImages: arr }; })}>↑</button>
+                      <button type="button" className="admin-btn admin-btn--secondary" style={{ padding: '4px 8px', fontSize: 12 }} disabled={i === meta.detailImages.length - 1} onClick={() => setMeta((m) => { const arr = [...m.detailImages]; [arr[i], arr[i + 1]] = [arr[i + 1], arr[i]]; return { ...m, detailImages: arr }; })}>↓</button>
+                    </div>
+                    <button type="button" style={{ marginLeft: 'auto', width: 24, height: 24, borderRadius: '50%', border: 'none', background: '#e53e3e', color: '#fff', cursor: 'pointer', fontSize: 14, lineHeight: 1 }} onClick={() => setMeta((m) => ({ ...m, detailImages: m.detailImages.filter((_, j) => j !== i) }))} aria-label="삭제">×</button>
                   </div>
                 ))}
               </div>

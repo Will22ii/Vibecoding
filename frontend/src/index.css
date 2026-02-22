@@ -61,6 +61,7 @@ body {
   position: sticky;
   top: 0;
   z-index: 100;
+  width: 100%;
   height: 60px;
   min-height: 60px;
   background: #fff;
@@ -68,15 +69,14 @@ body {
 }
 
 .admin-header__inner {
-  max-width: 1280px;
-  margin: 0 auto;
-  padding: 0 32px;
+  width: 100%;
   height: 60px;
+  padding: 0 32px;
   display: flex;
   flex-direction: row;
   justify-content: space-between;
   align-items: center;
-  gap: 16px;
+  gap: 24px;
 }
 
 .admin-header__left {
@@ -197,26 +197,27 @@ body {
   border-right: 3px solid #1a73e8;
 }
 
-.admin-sidebar__link-short {
-  display: none;
+.admin-sidebar__link-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
   width: 24px;
   flex-shrink: 0;
-  font-weight: 700;
-  text-align: center;
 }
 
 .admin-sidebar__link-label {
   overflow: hidden;
   text-overflow: ellipsis;
+  margin-left: 12px;
 }
 
 .admin-sidebar--collapsed .admin-sidebar__link {
-  padding: 10px 0;
+  padding: 12px 0;
   justify-content: center;
 }
 
-.admin-sidebar--collapsed .admin-sidebar__link-short {
-  display: block;
+.admin-sidebar--collapsed .admin-sidebar__link-icon {
+  margin: 0;
 }
 
 .admin-sidebar--collapsed .admin-sidebar__link-label {
@@ -232,7 +233,7 @@ body {
 .admin-content {
   flex: 1;
   min-width: 0;
-  padding: 32px;
+  padding: 32px 32px 40px;
   background: #f8fafc;
   overflow-y: auto;
 }
@@ -679,13 +680,16 @@ a { text-decoration: none; color: inherit; }
   transform: translateY(-2px);
 }
 
-/* ─── Card Thumbnail (16:9 aspect ratio) ─── */
+/* ─── Card Thumbnail ─── */
 .card__thumb {
   position: relative;
   width: 100%;
   aspect-ratio: 16 / 9;
   overflow: hidden;
   background: #e2e8f0;
+}
+.product-card .card__thumb {
+  aspect-ratio: 4 / 3;
 }
 .card__thumb img {
   width: 100%;
@@ -729,20 +733,11 @@ a { text-decoration: none; color: inherit; }
   top: 8px;
   right: 8px;
 }
-.product-card__date {
-  position: absolute;
-  bottom: 8px;
-  right: 10px;
-  font-size: 11px;
-  color: rgba(255, 255, 255, 0.95);
-  font-weight: 500;
-  z-index: 2;
-}
 .product-card__title {
   font-size: 14px;
   font-weight: 700;
   line-height: 1.35;
-  margin: 0 0 6px;
+  margin: 0 0 10px;
   color: #1a1a2e;
   display: -webkit-box;
   -webkit-line-clamp: 2;
@@ -750,9 +745,9 @@ a { text-decoration: none; color: inherit; }
   overflow: hidden;
 }
 .product-card__venue {
-  font-size: 11px;
-  color: #888;
-  margin-bottom: 8px;
+  font-size: 12px;
+  color: #64748b;
+  margin-bottom: 10px;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -761,46 +756,12 @@ a { text-decoration: none; color: inherit; }
   content: '';
   width: 10px;
   height: 10px;
-  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23999' stroke-width='2'%3E%3Cpath d='M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z'/%3E%3Ccircle cx='12' cy='10' r='3'/%3E%3C/svg%3E") no-repeat center;
-}
-.product-card__routes {
-  margin-bottom: 8px;
-}
-.product-card__route-row {
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  font-size: 11px;
-  color: #555;
-  margin-bottom: 2px;
-}
-.product-card__route-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.product-card__route-price {
   flex-shrink: 0;
-  font-weight: 600;
-  color: #1a1a2e;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2'%3E%3Cpath d='M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z'/%3E%3Ccircle cx='12' cy='10' r='3'/%3E%3C/svg%3E") no-repeat center;
 }
-.product-card__route-more {
-  font-size: 11px;
-  color: #999;
-}
-.product-card__seats {
-  margin-top: 6px;
-}
-.product-card__seats-value {
+.product-card__date-inner {
   font-size: 12px;
-  font-weight: 600;
-  color: #2d3748;
-}
-.product-card__seats-remaining {
-  color: #1a73e8;
-}
-.product-card__seats-value--soldout {
-  color: #a0aec0;
+  color: #64748b;
 }
 
 /* ─── Product Grid (2-column, 16px spacing) ─── */
@@ -813,7 +774,7 @@ a { text-decoration: none; color: inherit; }
   min-height: 0;
 }
 .product-grid .card__body {
-  padding: 12px;
+  padding: 16px;
 }
 
 /* ─── Seat Bar ─── */

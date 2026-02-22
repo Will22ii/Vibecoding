@@ -324,6 +324,16 @@ function SettingsSection({ product, onRefresh }) {
     onRefresh();
   };
 
+  const reorderDetailImage = async (idx, direction) => {
+    const arr = (product.detailImages || []).slice();
+    const next = direction === 'up' ? idx - 1 : idx + 1;
+    if (next < 0 || next >= arr.length) return;
+    [arr[idx], arr[next]] = [arr[next], arr[idx]];
+    const updated = await productService.updateProduct(product.id, { detailImages: arr });
+    if (!updated) alert('순서 변경에 실패했습니다.');
+    onRefresh();
+  };
+
   const inputStyle = { width: '100%', padding: '10px 12px', fontSize: 14, boxSizing: 'border-box', border: '1px solid #e2e8f0', borderRadius: 8 };
 
   return (
@@ -384,16 +394,21 @@ function SettingsSection({ product, onRefresh }) {
           )}
         </div>
         <div>
-          <div style={{ fontSize: 13, fontWeight: 600, color: '#2d3748', marginBottom: 8 }}>상세 이미지</div>
+          <div style={{ fontSize: 13, fontWeight: 600, color: '#2d3748', marginBottom: 4 }}>상세 이미지</div>
+          <p style={{ fontSize: 12, color: '#718096', marginBottom: 8 }}>상품 상세 페이지에 노출 순서대로 표시됩니다. ↑↓로 순서 변경.</p>
           <input ref={detailRef} type="file" accept="image/*" multiple onChange={handleDetailUpload} style={{ display: 'none' }} />
-          <button className="admin-btn admin-btn--secondary" onClick={() => detailRef.current?.click()} style={{ marginBottom: 8 }}>이미지 추가</button>
+          <button className="admin-btn admin-btn--secondary" onClick={() => detailRef.current?.click()} style={{ marginBottom: 12 }}>이미지 추가</button>
           {product.detailImages?.length > 0 && (
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {product.detailImages.map((img, i) => (
-                <div key={i} style={{ position: 'relative', width: 80 }}>
-                  <ImageWithFallback src={img} alt={`d-${i}`} style={{ width: '100%', borderRadius: 6, border: '1px solid #e2e8f0' }} />
-                  <button onClick={() => removeDetailImage(i)}
-                    style={{ position: 'absolute', top: 2, right: 2, width: 20, height: 20, borderRadius: '50%', border: 'none', background: 'rgba(0,0,0,0.5)', color: '#fff', cursor: 'pointer', fontSize: 12, lineHeight: 1 }}>×</button>
+                <div key={i} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 8, background: '#f8fafc', borderRadius: 8, border: '1px solid #e2e8f0' }}>
+                  <span style={{ fontSize: 12, fontWeight: 600, color: '#64748b', minWidth: 24 }}>{i + 1}</span>
+                  <ImageWithFallback src={img} alt={`d-${i}`} style={{ width: 72, height: 72, objectFit: 'cover', borderRadius: 6, border: '1px solid #e2e8f0' }} />
+                  <div style={{ display: 'flex', gap: 4 }}>
+                    <button type="button" className="admin-btn admin-btn--secondary" style={{ padding: '4px 8px', fontSize: 12 }} disabled={i === 0} onClick={() => reorderDetailImage(i, 'up')}>↑</button>
+                    <button type="button" className="admin-btn admin-btn--secondary" style={{ padding: '4px 8px', fontSize: 12 }} disabled={i === product.detailImages.length - 1} onClick={() => reorderDetailImage(i, 'down')}>↓</button>
+                  </div>
+                  <button type="button" style={{ marginLeft: 'auto', width: 24, height: 24, borderRadius: '50%', border: 'none', background: '#e53e3e', color: '#fff', cursor: 'pointer', fontSize: 14, lineHeight: 1 }} onClick={() => removeDetailImage(i)} aria-label="삭제">×</button>
                 </div>
               ))}
             </div>

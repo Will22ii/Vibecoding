@@ -49,6 +49,7 @@ export async function getRouteOccupancy() {
     const seatCapacity = safeNum(r.seat_capacity);
     const reserved = safeNum(r.reserved);
     const occupancy = seatCapacity > 0 ? (reserved / seatCapacity) * 100 : 0;
+    const fillFromRpc = typeof r.fill_rate_pct === 'number' && !Number.isNaN(r.fill_rate_pct) ? r.fill_rate_pct : null;
     return {
       routeId: r.route_id,
       routeName: r.route_name ?? '-',
@@ -57,7 +58,7 @@ export async function getRouteOccupancy() {
       seatCapacity,
       reserved,
       remaining: Math.max(0, seatCapacity - reserved),
-      fillRatePct: Math.min(100, Math.round(occupancy * 10) / 10),
+      fillRatePct: fillFromRpc !== null ? Math.min(100, fillFromRpc) : Math.min(100, Number(occupancy.toFixed(1))),
     };
   });
 }

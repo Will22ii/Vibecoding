@@ -14,13 +14,12 @@ import BookingDetail from './front/pages/BookingDetail';
 import Profile from './front/pages/Profile';
 import BottomNav from './front/components/BottomNav';
 
-import Dashboard from './admin/pages/Dashboard';
 import ProductList from './admin/pages/ProductList';
 import ProductDetail from './admin/pages/ProductDetail';
 import ProductCreate from './admin/pages/ProductCreate';
-import CheckinVerify from './admin/pages/CheckinVerify';
-import BookingList from './admin/pages/BookingList';
-import AdminRoutes from './admin/pages/Routes';
+import BookingManagement from './admin/pages/BookingManagement';
+import ProductBookingStatus from './admin/pages/ProductBookingStatus';
+import RouteBookingList from './admin/pages/RouteBookingList';
 
 class ErrorBoundary extends Component {
   state = { hasError: false, error: null };
@@ -119,26 +118,32 @@ function AdminHeader({ sidebarCollapsed, onToggleSidebar }) {
 }
 
 const ADMIN_SIDEBAR_LINKS = [
-  { to: '/admin', label: '대시보드', short: 'D', match: (p) => p === '/admin' },
-  { to: '/admin/products', label: '상품', short: 'P', match: (p) => p.startsWith('/admin/products') },
-  { to: '/admin/routes', label: '노선', short: 'R', match: (p) => p.startsWith('/admin/routes') },
-  { to: '/admin/bookings', label: '예약', short: 'B', match: (p) => p.startsWith('/admin/bookings') },
-  { to: '/admin/checkin', label: '체크인', short: 'C', match: (p) => p.startsWith('/admin/checkin') },
+  { to: '/admin/products', label: '상품', match: (p) => p.startsWith('/admin/products'), icon: 'products' },
+  { to: '/admin/bookings', label: '예약관리', match: (p) => p.startsWith('/admin/bookings'), icon: 'bookings' },
 ];
+
+function AdminSidebarIcon({ name, className }) {
+  const size = 22;
+  const icons = {
+    products: <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" /><polyline points="3.27 6.96 12 12.01 20.73 6.96" /><line x1="12" y1="22.08" x2="12" y2="12" /></svg>,
+    bookings: <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2" /><line x1="16" y1="2" x2="16" y2="6" /><line x1="8" y1="2" x2="8" y2="6" /><line x1="3" y1="10" x2="21" y2="10" /></svg>,
+  };
+  return <span className={className} role="img" aria-hidden="true">{icons[name] ?? null}</span>;
+}
 
 function AdminSidebar({ collapsed }) {
   const { pathname } = useLocation();
   return (
     <aside className={`admin-sidebar ${collapsed ? 'admin-sidebar--collapsed' : ''}`}>
       <nav className="admin-sidebar__nav">
-        {ADMIN_SIDEBAR_LINKS.map(({ to, label, short: shortLabel, match }) => (
+        {ADMIN_SIDEBAR_LINKS.map(({ to, label, match, icon }) => (
           <Link
             key={to}
             to={to}
             className={`admin-sidebar__link ${match(pathname) ? 'admin-sidebar__link--active' : ''}`}
             title={collapsed ? label : undefined}
           >
-            <span className="admin-sidebar__link-short">{shortLabel}</span>
+            <AdminSidebarIcon name={icon} className="admin-sidebar__link-icon" />
             <span className="admin-sidebar__link-label">{label}</span>
           </Link>
         ))}
@@ -199,14 +204,14 @@ export default function App() {
     );
   }
 
-  /* Customer app: mobile-first (420px container + bottom nav; nav hidden on checkout) */
-  const isCheckoutConfirm = location.pathname.match(/^\/product\/[^/]+\/confirm$/);
+  /* Customer app: mobile-first (420px container + bottom nav; nav hidden on product detail + checkout flow) */
+  const isCheckoutFlow = location.pathname.match(/^\/product\/[^/]+(\/(buyer-info|confirm))?$/);
   if (!isAdmin) {
     return (
       <ErrorBoundary>
-        <div className={`customer-app ${isCheckoutConfirm ? 'customer-app--checkout' : ''}`}>
+        <div className={`customer-app ${isCheckoutFlow ? 'customer-app--checkout' : ''}`}>
           <div className="app-viewport">
-            <div className={`app-shell ${!isCheckoutConfirm ? 'app-shell--with-bottom-nav' : ''}`}>
+            <div className={`app-shell ${!isCheckoutFlow ? 'app-shell--with-bottom-nav' : ''}`}>
               <header className="app-header-wrap">
                 <FrontNav />
               </header>
@@ -228,7 +233,7 @@ export default function App() {
                   <Route path="*" element={<Navigate to="/" replace />} />
                 </Routes>
               </main>
-              {!isCheckoutConfirm && (
+              {!isCheckoutFlow && (
                 <div className="bottom-nav-wrap">
                   <BottomNav />
                 </div>
@@ -249,15 +254,15 @@ export default function App() {
           <AdminSidebar collapsed={sidebarCollapsed} />
           <main className="admin-content">
             <Routes>
-              <Route path="/admin" element={<RequireAdmin><Dashboard /></RequireAdmin>} />
+              <Route path="/admin" element={<Navigate to="/admin/products" replace />} />
               <Route path="/admin/products" element={<RequireAdmin><ProductList /></RequireAdmin>} />
               <Route path="/admin/products/new" element={<RequireAdmin><ProductCreate /></RequireAdmin>} />
               <Route path="/admin/products/:id" element={<RequireAdmin><ProductDetail /></RequireAdmin>} />
-              <Route path="/admin/routes" element={<RequireAdmin><AdminRoutes /></RequireAdmin>} />
-              <Route path="/admin/bookings" element={<RequireAdmin><BookingList /></RequireAdmin>} />
-              <Route path="/admin/checkin" element={<RequireAdmin><CheckinVerify /></RequireAdmin>} />
+              <Route path="/admin/bookings" element={<RequireAdmin><BookingManagement /></RequireAdmin>} />
+              <Route path="/admin/bookings/product/:productId" element={<RequireAdmin><ProductBookingStatus /></RequireAdmin>} />
+              <Route path="/admin/bookings/product/:productId/route/:routeId" element={<RequireAdmin><RouteBookingList /></RequireAdmin>} />
               <Route path="/admin/product/create" element={<Navigate to="/admin/products" replace />} />
-              <Route path="*" element={<Navigate to="/admin" replace />} />
+              <Route path="*" element={<Navigate to="/admin/products" replace />} />
             </Routes>
           </main>
         </div>

@@ -1,7 +1,6 @@
 import { Link } from 'react-router-dom';
 import * as productService from '../../services/productService';
 import {
-  getRemaining,
   isBookable,
   getPublicStatus,
   publicStatusValueToCssClass,
@@ -9,12 +8,6 @@ import {
   PUBLIC_STATUS,
 } from '../../services/routeService';
 import { ImageWithFallback } from '../../components/ImageWithFallback';
-
-function seatBarColor(ratio) {
-  if (ratio > 0.3) return 'seat-bar__fill--green';
-  if (ratio > 0.1) return 'seat-bar__fill--orange';
-  return 'seat-bar__fill--red';
-}
 
 export function CardImage({ src, alt }) {
   return (
@@ -54,10 +47,7 @@ export function HeartButton({ liked, onToggle }) {
 export default function ProductCard({ product, liked, onWishlistToggle }) {
   const routes = Array.isArray(product?.routes) ? product.routes : [];
   const bookableRoutes = routes.filter((r) => isBookable(r));
-  const totalRemaining = bookableRoutes.reduce((sum, r) => sum + getRemaining(r), 0);
-  const totalCapacity = routes.reduce((sum, r) => sum + (r?.seatCapacity ?? 0), 0);
-  const allUnavailable = bookableRoutes.length === 0 || totalRemaining === 0;
-  const ratio = totalCapacity > 0 ? totalRemaining / totalCapacity : 0;
+  const allUnavailable = bookableRoutes.length === 0;
 
   const bestPublic = allUnavailable
     ? PUBLIC_STATUS.SOLD_OUT
@@ -76,39 +66,12 @@ export default function ProductCard({ product, liked, onWishlistToggle }) {
           </span>
         )}
         <HeartButton liked={liked} onToggle={onWishlistToggle} />
-        <span className="product-card__date">{productService.getDateDisplay(product)}</span>
       </div>
 
       <div className="card__body product-card__body">
         <h3 className="product-card__title">{product.title}</h3>
-        <div className="product-card__venue">{product?.venue ?? ''}</div>
-
-        {routes?.length > 0 && (
-          <div className="product-card__routes">
-            {routes.slice(0, 2).map((r, i) => (
-              <div key={r?.id ?? i} className="product-card__route-row">
-                <span className="product-card__route-name">{r?.name ?? '-'}</span>
-                <span className="product-card__route-price">{r?.price != null ? `${Number(r.price).toLocaleString()}원` : '-'}</span>
-              </div>
-            ))}
-            {routes.length > 2 && <div className="product-card__route-more">+{routes.length - 2}</div>}
-          </div>
-        )}
-
-        {routes.length > 0 && (
-          <div className="product-card__seats">
-            {allUnavailable ? (
-              <span className="product-card__seats-value product-card__seats-value--soldout">전석매진</span>
-            ) : (
-              <span className="product-card__seats-value"><span className="product-card__seats-remaining">{totalRemaining}</span> / {totalCapacity}석</span>
-            )}
-            {!allUnavailable && (
-              <div className="seat-bar">
-                <div className={`seat-bar__fill ${seatBarColor(ratio)}`} style={{ width: `${((totalCapacity - totalRemaining) / totalCapacity) * 100}%` }} />
-              </div>
-            )}
-          </div>
-        )}
+        <div className="product-card__venue">{product?.venue ?? '-'}</div>
+        <div className="product-card__date-inner">{productService.getDateDisplay(product)}</div>
       </div>
     </Link>
   );

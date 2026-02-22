@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import * as productService from '../../services/productService';
 import { useWishlist } from '../../hooks/useWishlist';
@@ -9,6 +9,7 @@ import {
   publicStatusToCssClass,
 } from '../../services/routeService';
 import { ImageWithFallback } from '../../components/ImageWithFallback';
+import DetailImageSection from '../components/DetailImageSection';
 
 /* ─── SafeImage: hero and detail images with fallback ─── */
 function SafeImage({ src, alt, className, style, placeholderText = '이미지 없음', fillParent = false }) {
@@ -279,10 +280,20 @@ export default function Detail() {
   const [product, setProduct] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    if (import.meta.env.DEV && id) console.debug('[Detail] loading product id', id);
-    productService.getById(id).then(setProduct).catch(() => setProduct(null)).finally(() => setLoading(false));
+  const loadProduct = useCallback(() => {
+    if (!id) return;
+    setLoading(true);
+    setProduct(null);
+    if (import.meta.env.DEV) console.debug('[Detail] loading product id', id);
+    productService.getById(id).then((p) => setProduct(p)).catch((err) => {
+      if (import.meta.env.DEV) console.warn('[Detail] getById failed', err);
+      setProduct(null);
+    }).finally(() => setLoading(false));
   }, [id]);
+
+  useEffect(() => {
+    loadProduct();
+  }, [loadProduct]);
 
   if (loading) {
     return (
@@ -297,6 +308,11 @@ export default function Detail() {
         <p style={{ marginBottom: 12, color: '#666' }}>
           {!product ? '상품을 찾을 수 없습니다.' : '현재 노출 중이 아닌 상품입니다.'}
         </p>
+        {!product && (
+          <button type="button" onClick={loadProduct} style={{ marginRight: 12, padding: '10px 20px', background: '#1a73e8', color: '#fff', border: 'none', borderRadius: 8, cursor: 'pointer', fontWeight: 600 }}>
+            다시 시도
+          </button>
+        )}
         <Link to="/" style={{ color: '#1a73e8', fontWeight: 600 }}>홈으로 돌아가기</Link>
       </div>
     );
@@ -313,65 +329,57 @@ export default function Detail() {
   };
 
   return (
-    <div style={{ maxWidth: 600, margin: '0 auto', background: '#f5f6f8', minHeight: '100vh', paddingBottom: 80 }}>
-      {/* Hero */}
-      <div className="detail-hero">
-        <SafeImage className="detail-hero__img" src={product.thumbnail} alt={product.title} placeholderText="썸네일 없음" fillParent />
-        <div className="detail-hero__overlay" />
-        <span className="detail-hero__category badge badge--lg" style={{ background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(4px)' }}>
-          {product.category}
-        </span>
-        <button
-          className="heart-btn heart-btn--hero"
-          onClick={() => toggleWishlist(product.id)}
-          aria-label={hasWishlist(product.id) ? '찜 해제' : '찜하기'}
-        >
-          <svg width="26" height="26" viewBox="0 0 24 24" fill={hasWishlist(product.id) ? '#ff4757' : 'none'} stroke={hasWishlist(product.id) ? '#ff4757' : '#fff'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-            <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
-          </svg>
-        </button>
-        <h1 className="detail-hero__title">{product.title}</h1>
-      </div>
-
-      <div style={{ padding: '24px 16px 0' }}>
-        {/* Info Row */}
-        <div className="info-row" style={{ marginBottom: 24 }}>
-          <div className="info-row__item">
-            <div className="info-row__icon"><CalendarIcon /></div>
-            <div className="info-row__label">날짜</div>
-            <div className="info-row__value">{dateDisplay}</div>
-          </div>
-          <div className="info-row__item">
-            <div className="info-row__icon"><MapPinIcon /></div>
-            <div className="info-row__label">장소</div>
-            <div className="info-row__value">{product.venue}</div>
-          </div>
+    <div className="checkout-page page-wrapper">
+      <div className="checkout-page__content content-scroll">
+        {/* Hero */}
+        <div className="detail-hero">
+          <SafeImage className="detail-hero__img" src={product.thumbnail} alt={product.title} placeholderText="썸네일 없음" fillParent />
+          <div className="detail-hero__overlay" />
+          <span className="detail-hero__category badge badge--lg" style={{ background: 'rgba(0,0,0,0.45)', backdropFilter: 'blur(4px)' }}>
+            {product.category}
+          </span>
+          <button
+            className="heart-btn heart-btn--hero"
+            onClick={() => toggleWishlist(product.id)}
+            aria-label={hasWishlist(product.id) ? '찜 해제' : '찜하기'}
+          >
+            <svg width="26" height="26" viewBox="0 0 24 24" fill={hasWishlist(product.id) ? '#ff4757' : 'none'} stroke={hasWishlist(product.id) ? '#ff4757' : '#fff'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
+            </svg>
+          </button>
+          <h1 className="detail-hero__title">{product.title}</h1>
         </div>
 
-        {/* Detail Images */}
-        {product.detailImages?.length > 0 && (
-          <div style={{ marginBottom: 24 }}>
-            <div className="section-divider">상세 정보</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {product.detailImages.map((img, i) => (
-                <div key={i} style={{ background: '#fff', borderRadius: 14, overflow: 'hidden', boxShadow: '0 1px 4px rgba(0,0,0,0.05)' }}>
-                  <SafeImage src={img} alt={`상세 이미지 ${i + 1}`} style={{ width: '100%', display: 'block' }} placeholderText="상세 이미지 없음" />
-                </div>
-              ))}
+        <div style={{ padding: '24px 16px 24px' }}>
+          {/* Info Row */}
+          <div className="info-row" style={{ marginBottom: 24 }}>
+            <div className="info-row__item">
+              <div className="info-row__icon"><CalendarIcon /></div>
+              <div className="info-row__label">날짜</div>
+              <div className="info-row__value">{dateDisplay}</div>
+            </div>
+            <div className="info-row__item">
+              <div className="info-row__icon"><MapPinIcon /></div>
+              <div className="info-row__label">장소</div>
+              <div className="info-row__value">{product.venue}</div>
             </div>
           </div>
-        )}
+
+          {/* Detail marketing images: full width, no crop, 24px spacing, lazy load */}
+          {import.meta.env.DEV && console.debug('[Detail] detail_images', { detailImages: product.detailImages, detail_images: product.detail_images, count: (product.detailImages ?? product.detail_images ?? []).length })}
+          <DetailImageSection images={product.detailImages ?? product.detail_images ?? []} />
+        </div>
       </div>
 
-      {/* Sticky Bottom */}
-      <div className="sticky-bottom">
+      {/* 하단 고정: 예약정보/결제 페이지와 동일한 위치 */}
+      <div className="checkout-page__bottom bottom-action">
         {expired ? (
-          <button className="btn btn--primary" disabled style={{ background: '#718096', opacity: 1 }}>행사 종료</button>
+          <button className="btn btn--blue" disabled style={{ width: '100%', background: '#718096', opacity: 1 }}>행사 종료</button>
         ) : (
           <button
-            className="btn btn--primary"
+            className="btn btn--blue"
             onClick={() => setModalOpen(true)}
-            style={{ background: '#1a73e8' }}
+            style={{ width: '100%', background: '#1a73e8' }}
           >
             셔틀버스 예약하기
           </button>

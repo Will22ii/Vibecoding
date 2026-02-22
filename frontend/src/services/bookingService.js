@@ -75,8 +75,9 @@ export async function createBooking(params) {
     if (import.meta.env.DEV) console.warn('[bookingService] create_booking_and_reserve_seats error', error);
     return { success: false, message: error.message || '예약에 실패했습니다.', booking: null };
   }
-  const booking = data ? mapRow(data) : null;
-  if (import.meta.env.DEV) console.log('[bookingService] createBooking result', booking);
+  const raw = Array.isArray(data) ? (data.length > 0 ? data[0] : null) : data;
+  const booking = raw ? mapRow(raw) : null;
+  if (import.meta.env.DEV) console.log('[bookingService] createBooking result', { booking, rawId: raw?.id });
   return { success: true, booking, message: null };
 }
 
@@ -149,7 +150,10 @@ export async function getById(bookingId) {
   ensureSupabase();
   const key = String(bookingId).trim();
   const { data, error } = await supabase.from('bookings').select('*').eq('id', key).maybeSingle();
-  if (error) throw error;
+  if (error) {
+    if (import.meta.env.DEV) console.warn('[bookingService.getById]', key, error);
+    return null;
+  }
   return data ? mapRow(data) : null;
 }
 
@@ -164,17 +168,34 @@ export async function getAll() {
 }
 
 /**
- * Get bookings for a product (admin product detail).
+ * Get bookings for a product (admin). productId: string (UUID) or number.
  */
 export async function getByProductId(productId) {
   if (productId === undefined || productId === null) return [];
   ensureSupabase();
-  const pid = Number(productId);
-  if (Number.isNaN(pid)) return [];
+  const pid = String(productId).trim();
+  if (!pid) return [];
   const { data, error } = await supabase
     .from('bookings')
     .select('*')
     .eq('product_id', pid)
+    .order('created_at', { ascending: false });
+  if (error) throw error;
+  return (data ?? []).map(mapRow);
+}
+
+/**
+ * Get bookings for a route (admin). routeId: string (UUID) or number.
+ */
+export async function getByRouteId(routeId) {
+  if (routeId === undefined || routeId === null) return [];
+  ensureSupabase();
+  const rid = String(routeId).trim();
+  if (!rid) return [];
+  const { data, error } = await supabase
+    .from('bookings')
+    .select('*')
+    .eq('route_id', rid)
     .order('created_at', { ascending: false });
   if (error) throw error;
   return (data ?? []).map(mapRow);
