@@ -1,8 +1,9 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import * as productService from '../../services/productService';
 import * as wishlistService from '../../services/wishlistService';
 import * as bookingHistoryService from '../../services/bookingHistoryService';
+import { ImageWithFallback } from '../../components/ImageWithFallback';
 
 const { BOOKING_STATUS } = bookingHistoryService;
 
@@ -12,9 +13,24 @@ const BOOKING_STATUS_MAP = {
 };
 
 function BookingTab() {
-  const [, refresh] = useState(0);
-  const bookings = bookingHistoryService.getAll();
+  const [bookings, setBookings] = useState([]);
+  const [loading, setLoading] = useState(true);
 
+  useEffect(() => {
+    bookingHistoryService.getAll().then(setBookings).catch(() => setBookings([])).finally(() => setLoading(false));
+  }, []);
+
+  const refresh = () => {
+    bookingHistoryService.getAll().then(setBookings).catch(() => setBookings([]));
+  };
+
+  if (loading) {
+    return (
+      <div className="empty-state">
+        <div>로딩 중...</div>
+      </div>
+    );
+  }
   if (bookings.length === 0) {
     return (
       <div className="empty-state">
@@ -28,14 +44,14 @@ function BookingTab() {
     );
   }
 
-  const handleCancel = (bookingId) => {
+  const handleCancel = async (bookingId) => {
     if (!window.confirm('예약을 취소하시겠습니까?\n취소 후에는 되돌릴 수 없습니다.')) return;
-    const result = bookingHistoryService.cancelBooking(bookingId);
+    const result = await bookingHistoryService.cancelBooking(bookingId);
     if (!result.success) {
       alert(result.message);
       return;
     }
-    refresh((n) => n + 1);
+    refresh();
   };
 
   return (
@@ -77,7 +93,7 @@ function BookingTab() {
               <div>
                 <div className="booking-grid__label">결제금액</div>
                 <div className="booking-grid__value booking-grid__value--accent">
-                  {b.totalPrice.toLocaleString()}원
+                  {(b.totalPrice ?? 0).toLocaleString()}원
                 </div>
               </div>
             </div>
@@ -106,9 +122,15 @@ function BookingTab() {
 function WishlistTab() {
   const [, refresh] = useState(0);
   const ids = wishlistService.getAll();
-  const products = ids
-    .map((id) => productService.getById(id))
-    .filter(Boolean);
+  const [products, setProducts] = useState([]);
+
+  useEffect(() => {
+    if (ids.length === 0) {
+      setProducts([]);
+      return;
+    }
+    Promise.all(ids.map((id) => productService.getById(id))).then((list) => setProducts(list.filter(Boolean)));
+  }, [ids.join(',')]);
 
   if (products.length === 0) {
     return (
@@ -126,19 +148,18 @@ function WishlistTab() {
       {products.map((p) => (
         <div key={p.id} className="mypage-card">
           <Link to={`/product/${p.id}`} style={{ display: 'flex', gap: 14, flex: 1, minWidth: 0 }}>
-            {p.thumbnail ? (
-              <img
-                src={p.thumbnail}
-                alt={p.title}
-                style={{ width: 72, height: 72, borderRadius: 10, objectFit: 'cover', flexShrink: 0 }}
-              />
-            ) : (
-              <div style={{ width: 72, height: 72, borderRadius: 10, background: '#f0f0f0', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#cbd5e0" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
-                  <rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="m21 15-5-5L5 21" />
-                </svg>
-              </div>
-            )}
+            <ImageWithFallback
+              src={p.thumbnail}
+              alt={p.title}
+              style={{ width: 72, height: 72, borderRadius: 10, objectFit: 'cover', flexShrink: 0 }}
+              placeholderNode={
+                <div style={{ width: 72, height: 72, borderRadius: 10, background: '#f0f0f0', flexShrink: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#cbd5e0" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
+                    <rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="m21 15-5-5L5 21" />
+                  </svg>
+                </div>
+              }
+            />
             <div style={{ flex: 1, minWidth: 0 }}>
               <div className="mypage-card__title">{p.title}</div>
               <div className="mypage-card__meta">{p.dates?.join(', ') || '-'} · {p.venue}</div>
@@ -171,8 +192,12 @@ function WishlistTab() {
 export default function MyPage() {
   const [searchParams] = useSearchParams();
   const [tab, setTab] = useState(searchParams.get('tab') === 'wishlist' ? 'wishlist' : 'booking');
+  const [bookingCount, setBookingCount] = useState(0);
 
-  const bookingCount = bookingHistoryService.getAll().filter((b) => b.status === BOOKING_STATUS.CONFIRMED).length;
+  useEffect(() => {
+    bookingHistoryService.getAll().then((list) => setBookingCount(list.filter((b) => b.status === BOOKING_STATUS.CONFIRMED).length)).catch(() => setBookingCount(0));
+  }, [tab]);
+
   const wishlistCount = wishlistService.getAll().length;
 
   return (

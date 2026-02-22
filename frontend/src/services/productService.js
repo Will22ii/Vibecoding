@@ -1,47 +1,218 @@
 /**
- * Product Service
- *
- * UI 컴포넌트와 데이터 소스(mockDB) 사이의 추상화 레이어.
+ * Product Service — Supabase only (no localStorage).
  */
 
-import {
-  getProducts,
-  getActiveProducts,
-  getProductById,
-  addProduct,
-  setProductActive,
-  createProductWithRoutes as dbCreateProductWithRoutes,
-} from '../data/mockDB';
+import { supabase } from '../supabaseClient';
 
-export function getAll() {
+/** Safe number for seat math; avoids NaN. */
+function safeNum(v) {
+  const n = Number(v);
+  return typeof n === 'number' && !Number.isNaN(n) ? n : 0;
+}
+
+/** Set remaining on a route from DB columns (seat_capacity/seatCapacity, reserved). Call after mapRow. */
+function setRouteRemaining(route) {
+  if (!route || typeof route !== 'object') return;
+  const cap = safeNum(route.seatCapacity ?? route.seat_capacity);
+  const res = safeNum(route.reserved);
+  route.remaining = Math.max(0, cap - res);
+}
+
+/** Map snake_case keys to camelCase for UI compatibility. */
+function mapRow(row) {
+  if (!row || typeof row !== 'object') return row;
+  const mapped = {};
+  for (const [k, v] of Object.entries(row)) {
+    const camel = k.replace(/_([a-z])/g, (_, c) => c.toUpperCase());
+    mapped[camel] = Array.isArray(v) ? v.map(mapRow) : (v && typeof v === 'object' && !(v instanceof Date) ? mapRow(v) : v);
+  }
+  return mapped;
+}
+
+/** CamelCase -> snake_case for Supabase payloads. */
+function toSnake(obj) {
+  if (obj == null || typeof obj !== 'object') return obj;
+  const out = {};
+  for (const [k, v] of Object.entries(obj)) {
+    if (v === undefined) continue;
+    const snake = k.replace(/[A-Z]/g, (c) => `_${c.toLowerCase()}`);
+    out[snake] = Array.isArray(v) ? v : (v && typeof v === 'object' && !(v instanceof Date) ? toSnake(v) : v);
+  }
+  return out;
+}
+
+function ensureSupabase() {
+  if (!supabase) throw new Error('Supabase client not configured');
+}
+
+/** Normalize product id for Supabase (UUID string). Do not use Number(id). */
+function toProductId(id) {
+  if (id === undefined || id === null) return null;
+  const s = String(id).trim();
+  return s || null;
+}
+
+/** Fetch all products from Supabase with nested routes. */
+export async function getProducts() {
+  ensureSupabase();
+  const { data, error } = await supabase
+    .from('products')
+    .select(`
+      *,
+      routes(*)
+    `);
+  if (error) throw error;
+  const list = (data ?? []).map(mapRow);
+  list.forEach((p) => { (p.routes ?? []).forEach(setRouteRemaining); });
+  return list;
+}
+
+export async function getAll() {
   return getProducts();
 }
 
-export function getActive() {
-  return getActiveProducts();
+export async function getActive() {
+  const list = await getProducts();
+  return list.filter((p) => p.active !== false);
 }
 
-export function getById(id) {
-  return getProductById(id);
+/** Fetch single product by id (with routes). Returns null if not found. Id must be string (UUID). */
+export async function getById(id) {
+  const productId = toProductId(id);
+  if (!productId) return null;
+  ensureSupabase();
+  const { data, error } = await supabase
+    .from('products')
+    .select(`*, routes(*)`)
+    .eq('id', productId)
+    .maybeSingle();
+  if (import.meta.env.DEV) {
+    console.debug('[productService.getById]', { id: productId, hasData: !!data, error: error?.message });
+  }
+  if (error) throw error;
+  const mapped = data ? mapRow(data) : null;
+  if (mapped && !Array.isArray(mapped.routes)) mapped.routes = [];
+  if (mapped?.routes) mapped.routes.forEach(setRouteRemaining);
+  return mapped;
 }
 
-export function create(productData) {
-  return addProduct(productData);
+/** Create product (Supabase). Returns created product or null. */
+export async function create(productData) {
+  ensureSupabase();
+  const payload = toSnake({
+    title: productData.title ?? '무제',
+    category: productData.category ?? '콘서트',
+    venue: productData.venue ?? '',
+    dates: productData.dates ?? [],
+    thumbnail: productData.thumbnail ?? '',
+    detailImages: productData.detailImages ?? [],
+    description: productData.description ?? '',
+    active: true,
+    exposeStartAt: productData.exposeStartAt ?? new Date().toISOString().slice(0, 10),
+    exposeEndAt: productData.exposeEndAt ?? '2099-12-31',
+  });
+  const { data, error } = await supabase.from('products').insert(payload).select().single();
+  if (error) throw error;
+  return mapRow(data);
 }
 
 /**
- * Create product + routes in one step (unified flow). Input: { meta, schedule, routeConfigs }.
+ * Create product + routes in one step. Input: { meta, schedule, routeConfigs }.
  */
-export function createWithRoutes(input) {
-  return dbCreateProductWithRoutes(input);
+export async function createWithRoutes(input) {
+  ensureSupabase();
+  const { meta = {}, schedule = [], routeConfigs = [] } = input;
+  if (!schedule?.length || !routeConfigs?.length) return null;
+  const dates = schedule.map((s) => s.date).filter(Boolean);
+  if (dates.length === 0) return null;
+
+  const firstSchedule = schedule[0];
+  const totalRounds = Math.min(3, Math.max(1, firstSchedule?.totalRounds || 1));
+  const defaultRoundTimes = firstSchedule?.roundTimes || [];
+  const venue = meta.venue || '';
+
+  const productPayload = toSnake({
+    title: meta.name || meta.title || '무제',
+    category: meta.category || '콘서트',
+    venue,
+    dates,
+    thumbnail: meta.thumbnail ?? '',
+    detailImages: Array.isArray(meta.detailImages) ? meta.detailImages : [],
+    description: meta.description ?? '',
+    active: true,
+    exposeStartAt: meta.exposeStartAt || dates[0] || new Date().toISOString().slice(0, 10),
+    exposeEndAt: meta.exposeEndAt || dates[dates.length - 1] || '2099-12-31',
+  });
+  const { data: newProduct, error: productError } = await supabase.from('products').insert(productPayload).select().single();
+  if (productError) throw productError;
+  const productId = newProduct.id;
+
+  for (const cfg of routeConfigs) {
+    const perRound = cfg.perRoundTimes || [];
+    for (let roundIndex = 0; roundIndex < totalRounds; roundIndex++) {
+      const defaultTimes = defaultRoundTimes[roundIndex] || {};
+      const override = perRound[roundIndex] || {};
+      const departureTime = override.departureTime ?? defaultTimes.departureTime ?? '';
+      const arrivalTime = override.arrivalTime ?? defaultTimes.arrivalTime ?? '';
+      const returnDepartureTime = override.returnDepartureTime ?? defaultTimes.returnDepartureTime ?? (cfg.returnTimeOverride || '').split(/[~-]/)[0]?.trim() ?? '';
+      const returnArrivalTime = override.returnArrivalTime ?? defaultTimes.returnArrivalTime ?? (cfg.returnTimeOverride || '').split(/[~-]/)[1]?.trim() ?? '';
+      const roundSuffix = totalRounds > 1 ? ` (${roundIndex + 1}회)` : '';
+      const routeName = venue ? `${cfg.name} → ${venue}${roundSuffix}` : `${cfg.name}${roundSuffix}`;
+      const routePayload = toSnake({
+        productId,
+        tripType: cfg.tripType || '행사장행',
+        name: routeName,
+        price: cfg.price ?? 5000,
+        seatCapacity: cfg.seatCapacity ?? 45,
+        minCapacity: cfg.minCapacity ?? 15,
+        reserved: 0,
+        status: 'RECRUITING',
+        departureTime,
+        arrivalTime,
+        departureAddress: cfg.departureAddress ?? '',
+        returnDepartureTime: cfg.tripType === '왕복' ? returnDepartureTime : '',
+        returnArrivalTime: cfg.tripType === '왕복' ? returnArrivalTime : '',
+      });
+      const { error: routeError } = await supabase.from('routes').insert(routePayload);
+      if (routeError) throw routeError;
+    }
+  }
+  return mapRow({ ...newProduct, routes: [] });
 }
 
-export function activate(productId) {
-  return setProductActive(productId, true);
+export async function activate(productId) {
+  ensureSupabase();
+  const pid = toProductId(productId);
+  if (!pid) return false;
+  const { error } = await supabase.from('products').update({ active: true }).eq('id', pid);
+  if (error) throw error;
+  return true;
 }
 
-export function deactivate(productId) {
-  return setProductActive(productId, false);
+export async function deactivate(productId) {
+  ensureSupabase();
+  const pid = toProductId(productId);
+  if (!pid) return false;
+  const { error } = await supabase.from('products').update({ active: false }).eq('id', pid);
+  if (error) throw error;
+  return true;
+}
+
+/** 상품 메타/노출/이미지 업데이트. 실패 시 null. */
+export async function updateProduct(productId, updates) {
+  ensureSupabase();
+  const pid = toProductId(productId);
+  if (!pid) return null;
+  const allowed = ['title', 'exposeStartAt', 'exposeEndAt', 'thumbnail', 'detailImages', 'description', 'category', 'venue'];
+  const filtered = {};
+  allowed.forEach((key) => {
+    if (updates[key] !== undefined) filtered[key] = updates[key];
+  });
+  if (Object.keys(filtered).length === 0) return null;
+  const payload = toSnake(filtered);
+  const { data, error } = await supabase.from('products').update(payload).eq('id', pid).select().single();
+  if (error) return null;
+  return mapRow(data);
 }
 
 export function getLastDate(product) {
@@ -74,8 +245,10 @@ export function isExposed(product) {
   return true;
 }
 
-export function getExposed() {
-  return getActive().filter(isExposed);
+/** Returns exposed products (async). */
+export async function getExposed() {
+  const active = await getActive();
+  return active.filter(isExposed);
 }
 
 export function getDateDisplay(product) {

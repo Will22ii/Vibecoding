@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useParams, useLocation, Link } from 'react-router-dom';
 import QRCode from 'qrcode';
 import * as bookingHistoryService from '../../services/bookingHistoryService';
@@ -130,26 +130,36 @@ export default function BookingDetail() {
   const { bookingId } = useParams();
   const { state } = useLocation();
   const justBooked = state?.justBooked === true;
-  const [, refresh] = useState(0);
+  const [booking, setBooking] = useState(null);
+  const [loading, setLoading] = useState(true);
 
-  const booking = bookingHistoryService.getById(bookingId);
+  useEffect(() => {
+    bookingHistoryService.getById(bookingId).then(setBooking).catch(() => setBooking(null)).finally(() => setLoading(false));
+  }, [bookingId]);
 
+  if (loading) {
+    return (
+      <div className="page" style={{ textAlign: 'center', paddingTop: 60 }}>
+        <p style={{ color: '#666' }}>로딩 중...</p>
+      </div>
+    );
+  }
   if (!booking) {
     return (
       <div className="page" style={{ textAlign: 'center', paddingTop: 60 }}>
         <p style={{ marginBottom: 12, color: '#666' }}>예약을 찾을 수 없습니다.</p>
-        <Link to="/mypage" style={{ color: '#1a73e8', fontWeight: 600 }}>마이페이지로 돌아가기</Link>
+        <Link to="/reservations" style={{ color: '#1a73e8', fontWeight: 600 }}>마이페이지로 돌아가기</Link>
       </div>
     );
   }
 
   const isCancelled = booking.status === BOOKING_STATUS.CANCELLED;
 
-  const handleCancel = () => {
+  const handleCancel = async () => {
     if (!window.confirm('예약을 취소하시겠습니까?\n취소 후에는 되돌릴 수 없습니다.')) return;
-    const result = bookingHistoryService.cancelBooking(booking.id);
+    const result = await bookingHistoryService.cancelBooking(booking.id);
     if (!result.success) { alert(result.message); return; }
-    refresh((n) => n + 1);
+    setBooking({ ...booking, status: BOOKING_STATUS.CANCELLED, cancelledAt: new Date().toISOString() });
   };
 
   const rowStyle = { display: 'flex', justifyContent: 'space-between', padding: '11px 0', borderBottom: '1px solid #f0f0f0', fontSize: 14 };
@@ -159,7 +169,7 @@ export default function BookingDetail() {
   return (
     <div className="tk-page">
       <div className="tk-header">
-        <Link to="/mypage" className="tk-header__back">
+        <Link to="/reservations" className="tk-header__back">
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M15 18l-6-6 6-6" /></svg>
         </Link>
         <span className="tk-header__title">탑승권</span>
@@ -244,7 +254,7 @@ export default function BookingDetail() {
         </div>
 
         <div style={{ display: 'flex', gap: 10, paddingBottom: 20 }}>
-          <Link to="/mypage" style={{ flex: 1 }}>
+          <Link to="/reservations" style={{ flex: 1 }}>
             <button className="btn btn--primary" style={{ background: '#e2e8f0', color: '#4a5568' }}>마이페이지</button>
           </Link>
           {!isCancelled && !booking.checkedIn && (

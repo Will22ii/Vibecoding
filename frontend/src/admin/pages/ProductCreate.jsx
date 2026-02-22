@@ -2,6 +2,7 @@ import { useState, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import * as productService from '../../services/productService';
 import { REGIONS, PREDEFINED_ROUTES } from '../../config/routeConstants';
+import { ImageWithFallback } from '../../components/ImageWithFallback';
 
 const CATEGORIES = ['콘서트', '페스티벌', '스포츠'];
 const ROUND_OPTIONS = [1, 2, 3];
@@ -138,7 +139,7 @@ export default function ProductCreate() {
     return Object.keys(errs).length === 0;
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!validate() || saving) return;
     setSaving(true);
 
@@ -190,7 +191,7 @@ export default function ProductCreate() {
     }));
 
     try {
-      const product = productService.createWithRoutes({
+      const product = await productService.createWithRoutes({
         meta: metaPayload,
         schedule: scheduleNormalized,
         routeConfigs: routeConfigsPayload,
@@ -225,8 +226,9 @@ export default function ProductCreate() {
               type="text"
               className="policy-field__input"
               value={meta.name}
-              onChange={(e) => setMeta((m) => ({ ...m, name: e.target.value }))}
+              onChange={(e) => setMeta((m) => ({ ...m, name: e.target.value.slice(0, 100) }))}
               placeholder="예: 2026 서울 뮤직 페스티벌"
+              maxLength={100}
             />
             {errors.name && <span className="policy-field__error">{errors.name}</span>}
           </div>
@@ -246,8 +248,9 @@ export default function ProductCreate() {
               type="text"
               className="policy-field__input"
               value={meta.venue}
-              onChange={(e) => setMeta((m) => ({ ...m, venue: e.target.value }))}
+              onChange={(e) => setMeta((m) => ({ ...m, venue: e.target.value.slice(0, 200) }))}
               placeholder="올림픽공원"
+              maxLength={200}
             />
             {errors.venue && <span className="policy-field__error">{errors.venue}</span>}
           </div>
@@ -290,7 +293,7 @@ export default function ProductCreate() {
               }
             }} />
             <button type="button" className="admin-btn admin-btn--secondary" onClick={() => thumbnailRef.current?.click()}>파일 선택</button>
-            {meta.thumbnail && <img src={meta.thumbnail} alt="thumb" style={{ marginTop: 8, maxWidth: 160, borderRadius: 8 }} />}
+            {meta.thumbnail && <ImageWithFallback src={meta.thumbnail} alt="thumb" style={{ marginTop: 8, maxWidth: 160, borderRadius: 8 }} />}
           </div>
           <div className="policy-field">
             <label className="policy-field__label">상세 이미지</label>
@@ -304,7 +307,7 @@ export default function ProductCreate() {
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 8 }}>
                 {meta.detailImages.map((img, i) => (
                   <div key={i} style={{ position: 'relative' }}>
-                    <img src={img} alt="" style={{ width: 72, height: 72, objectFit: 'cover', borderRadius: 6 }} />
+                    <ImageWithFallback src={img} alt="" style={{ width: 72, height: 72, objectFit: 'cover', borderRadius: 6 }} />
                     <button type="button" style={{ position: 'absolute', top: 2, right: 2, width: 20, height: 20, borderRadius: '50%', border: 'none', background: '#e53e3e', color: '#fff', cursor: 'pointer', fontSize: 12 }} onClick={() => setMeta((m) => ({ ...m, detailImages: m.detailImages.filter((_, j) => j !== i) }))}>×</button>
                   </div>
                 ))}

@@ -1,16 +1,21 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { useParams, useLocation, useNavigate, Link } from 'react-router-dom';
 import * as productService from '../../services/productService';
 
 const PHONE_RE = /^01[016789]\d{7,8}$/;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const MAX_NAME = 50;
+const MAX_EMAIL = 100;
 
 function validate({ buyerName, buyerPhone, buyerEmail }) {
-  if (!buyerName.trim()) return '이름을 입력해주세요.';
+  const name = buyerName.trim();
+  if (!name) return '이름을 입력해주세요.';
+  if (name.length > MAX_NAME) return `이름은 ${MAX_NAME}자 이내로 입력해주세요.`;
   const digits = buyerPhone.replace(/[^0-9]/g, '');
   if (!PHONE_RE.test(digits)) return '올바른 연락처를 입력해주세요. (예: 010-1234-5678)';
-  if (buyerEmail.trim() && !EMAIL_RE.test(buyerEmail.trim()))
-    return '올바른 이메일 형식을 입력해주세요.';
+  const email = buyerEmail.trim();
+  if (email && email.length > MAX_EMAIL) return `이메일은 ${MAX_EMAIL}자 이내로 입력해주세요.`;
+  if (email && !EMAIL_RE.test(email)) return '올바른 이메일 형식을 입력해주세요.';
   return null;
 }
 
@@ -41,8 +46,13 @@ export default function BuyerInfo() {
   const navigate = useNavigate();
 
   const [form, setForm] = useState({ buyerName: '', buyerPhone: '', buyerEmail: '' });
+  const [fieldError, setFieldError] = useState('');
+  const [product, setProduct] = useState(null);
+  const [loading, setLoading] = useState(true);
 
-  const product = productService.getById(id);
+  useEffect(() => {
+    productService.getById(id).then(setProduct).catch(() => setProduct(null)).finally(() => setLoading(false));
+  }, [id]);
 
   if (!state || !state.product || !state.route) {
     return (
@@ -53,6 +63,13 @@ export default function BuyerInfo() {
     );
   }
 
+  if (loading) {
+    return (
+      <div className="page" style={{ textAlign: 'center', paddingTop: 60 }}>
+        <p style={{ color: '#666' }}>로딩 중...</p>
+      </div>
+    );
+  }
   if (!product || product.active === false || !productService.isExposed(product)) {
     return (
       <div className="page" style={{ textAlign: 'center', paddingTop: 60 }}>
@@ -86,12 +103,16 @@ export default function BuyerInfo() {
   const handleChange = (e) => {
     let { name, value } = e.target;
     if (name === 'buyerPhone') value = formatPhone(value);
+    if (name === 'buyerName' && value.length > MAX_NAME) value = value.slice(0, MAX_NAME);
+    if (name === 'buyerEmail' && value.length > MAX_EMAIL) value = value.slice(0, MAX_EMAIL);
     setForm((prev) => ({ ...prev, [name]: value }));
+    setFieldError('');
   };
 
   const handleNext = () => {
+    setFieldError('');
     const err = validate(form);
-    if (err) { alert(err); return; }
+    if (err) { setFieldError(err); return; }
     navigate(`/product/${id}/confirm`, {
       state: {
         ...state,
@@ -152,10 +173,11 @@ export default function BuyerInfo() {
         {/* 예약자 정보 */}
         <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 14, padding: 20, marginBottom: 24 }}>
           <h2 style={{ fontSize: 16, fontWeight: 700, marginBottom: 20, color: '#1a1a2e' }}>예약자 정보</h2>
+          {fieldError && <p style={{ fontSize: 13, color: '#e53e3e', marginBottom: 12 }}>{fieldError}</p>}
 
           <div style={{ marginBottom: 16 }}>
             <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#2d3748', marginBottom: 6 }}>이름 <span style={{ color: '#e53e3e' }}>*</span></label>
-            <input name="buyerName" value={form.buyerName} onChange={handleChange} placeholder="홍길동" autoComplete="name" style={inputStyle} />
+            <input name="buyerName" value={form.buyerName} onChange={handleChange} placeholder="홍길동" autoComplete="name" maxLength={MAX_NAME} style={inputStyle} />
           </div>
 
           <div style={{ marginBottom: 16 }}>
@@ -166,7 +188,7 @@ export default function BuyerInfo() {
 
           <div>
             <label style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#2d3748', marginBottom: 6 }}>이메일 <span style={{ color: '#a0aec0', fontWeight: 400 }}>(선택)</span></label>
-            <input name="buyerEmail" value={form.buyerEmail} onChange={handleChange} placeholder="example@email.com" type="email" autoComplete="email" style={inputStyle} />
+            <input name="buyerEmail" value={form.buyerEmail} onChange={handleChange} placeholder="example@email.com" type="email" autoComplete="email" maxLength={MAX_EMAIL} style={inputStyle} />
           </div>
         </div>
       </div>

@@ -1,3 +1,11 @@
+/**
+ * Development fallback only. Not for production.
+ *
+ * In-memory / localStorage data for local dev when Supabase is not configured.
+ * Production must use Supabase (VITE_SUPABASE_URL + VITE_SUPABASE_ANON_KEY).
+ * No production code path should import or depend on this module.
+ */
+
 // ─── Internal Status (운영/어드민용) ───
 
 export const ROUTE_STATUS = {
@@ -92,76 +100,141 @@ const SEED_DATA = {
   nextProductId: 7,
 };
 
-// ─── localStorage Persistence ───
-
-const STORAGE_KEY = 'shuttlebus_db';
-
-function loadFromStorage() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (raw) return JSON.parse(raw);
-  } catch {
-    // corrupted data — fall through to seed
-  }
-  return null;
-}
+// ─── In-memory only (product data lives in Supabase; no localStorage) ───
 
 function persist() {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(mockDB));
-  } catch {
-    // storage full or unavailable — silent fail
-  }
+  return true;
 }
 
-const stored = loadFromStorage();
-const mockDB = stored || structuredClone(SEED_DATA);
-if (stored) {
-  let migrated = false;
-  mockDB.products.forEach((p) => {
-    if (p.active === undefined) { p.active = true; migrated = true; }
-    if (!p.exposeStartAt) { p.exposeStartAt = '2026-01-01'; migrated = true; }
-    // date → dates migration
-    if (p.date && !p.dates) {
-      p.dates = [p.date];
-      delete p.date;
-      migrated = true;
-    }
-    if (!p.dates) { p.dates = []; migrated = true; }
-    if (!p.exposeEndAt) {
-      const lastDate = p.dates[p.dates.length - 1];
-      p.exposeEndAt = lastDate || '2099-12-31';
-      migrated = true;
-    }
-    // detailImages migration (detailImage string → detailImages array)
-    if (p.detailImage !== undefined && !p.detailImages) {
-      p.detailImages = p.detailImage ? [p.detailImage] : [];
-      delete p.detailImage;
-      migrated = true;
-    }
-    if (!p.detailImages) { p.detailImages = []; migrated = true; }
-  });
-  // Route migration: add time/address defaults
-  Object.values(mockDB.routes).forEach((routeArr) => {
-    routeArr.forEach((r) => {
-      if (!r.departureTime) { r.departureTime = ''; migrated = true; }
-      if (!r.arrivalTime) { r.arrivalTime = ''; migrated = true; }
-      if (!r.departureAddress) { r.departureAddress = ''; migrated = true; }
-      if (r.tripType === '왕복') {
-        if (!r.returnDepartureTime) { r.returnDepartureTime = ''; migrated = true; }
-        if (!r.returnArrivalTime) { r.returnArrivalTime = ''; migrated = true; }
-      }
-    });
-  });
-  if (migrated) persist();
-} else {
+const mockDB = structuredClone(SEED_DATA);
+if (!Array.isArray(mockDB.policies)) mockDB.policies = [];
+if (typeof mockDB.nextPolicyId !== 'number') mockDB.nextPolicyId = 1;
+if (typeof mockDB.policyToProduct !== 'object') mockDB.policyToProduct = {};
+
+// ─── Policy CRUD ───
+
+export function getPolicies() {
+  return mockDB.policies;
+}
+
+export function getPolicyById(id) {
+  return mockDB.policies.find((p) => p.id === id);
+}
+
+export function addPolicy(policy) {
+  const id = mockDB.nextPolicyId++;
+  const saved = { ...policy, id };
+  mockDB.policies.push(saved);
   persist();
+  return saved;
+}
+
+export function updatePolicy(id, updates) {
+  const p = mockDB.policies.find((x) => x.id === id);
+  if (!p) return null;
+  Object.assign(p, updates);
+  persist();
+  return p;
+}
+
+export function getProductIdByPolicyId(policyId) {
+  return mockDB.policyToProduct[policyId] ?? null;
 }
 
 /**
- * Create product + routes in one step. Product is the single operational unit.
- * input: { meta: { name, category, venue, exposeStartAt, exposeEndAt, thumbnail, detailImages, description }, schedule: [{ date, totalRounds, roundTimes }], routeConfigs: [{ templateId, name, tripType, price, seatCapacity, minCapacity, departureAddress, perRoundTimes }] }
- * Routes stored as routes[productId]. Booking logic unchanged (productId + routeId).
+ * Create product + routes from a policy. Stores policyId -> productId for later edit.
+ * Policy must have id (saved via addPolicy first).
+ */
+export function createProductFromPolicy(policy) {
+  if (!policy?.id) return null;
+  const { meta, schedule, selectedRoutes, routeTimeMapping } = policy;
+  if (!schedule?.length || !selectedRoutes?.length) return null;
+
+  const dates = schedule.map((s) => s.date).filter(Boolean);
+  const firstSchedule = schedule[0];
+  const totalRounds = Math.min(3, Math.max(1, firstSchedule.totalRounds || 1));
+  const defaultRoundTimes = firstSchedule.roundTimes || [];
+  const venue = meta?.venue || '';
+
+  const newProduct = {
+    id: mockDB.nextProductId++,
+    title: meta?.concertName || '무제',
+    category: '콘서트',
+    venue,
+    dates,
+    thumbnail: '',
+    detailImages: [],
+    active: true,
+    exposeStartAt: dates[0] || new Date().toISOString().slice(0, 10),
+    exposeEndAt: dates[dates.length - 1] || '2099-12-31',
+  };
+  mockDB.products.push(newProduct);
+  mockDB.routes[newProduct.id] = [];
+
+  const routeIdGen = () => `r${newProduct.id}-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+
+  selectedRoutes.forEach((routeTemplate) => {
+    const rid = routeTemplate.id || routeTemplate.name;
+    for (let roundIndex = 0; roundIndex < totalRounds; roundIndex++) {
+      const defaultTimes = defaultRoundTimes[roundIndex] || { departureTime: '', arrivalTime: '', returnDepartureTime: '', returnArrivalTime: '' };
+      const override = routeTimeMapping?.[rid]?.[roundIndex];
+      const departureTime = override?.departureTime ?? defaultTimes.departureTime ?? '';
+      const arrivalTime = override?.arrivalTime ?? defaultTimes.arrivalTime ?? '';
+      const returnDepartureTime = override?.returnDepartureTime ?? defaultTimes.returnDepartureTime ?? '';
+      const returnArrivalTime = override?.returnArrivalTime ?? defaultTimes.returnArrivalTime ?? '';
+
+      const roundSuffix = totalRounds > 1 ? ` (${roundIndex + 1}회)` : '';
+      const routeName = venue
+        ? `${routeTemplate.name} → ${venue}${roundSuffix}`
+        : `${routeTemplate.name}${roundSuffix}`;
+
+      const newRoute = {
+        id: routeIdGen(),
+        tripType: routeTemplate.tripType || '행사장행',
+        name: routeName,
+        price: routeTemplate.price ?? 5000,
+        seatCapacity: routeTemplate.seatCapacity ?? 45,
+        minCapacity: routeTemplate.minCapacity ?? 15,
+        reserved: 0,
+        status: ROUTE_STATUS.RECRUITING,
+        departureTime,
+        arrivalTime,
+        departureAddress: routeTemplate.departureAddress || '',
+        returnDepartureTime: routeTemplate.tripType === '왕복' ? returnDepartureTime : '',
+        returnArrivalTime: routeTemplate.tripType === '왕복' ? returnArrivalTime : '',
+      };
+      mockDB.routes[newProduct.id].push(newRoute);
+    }
+  });
+
+  mockDB.policyToProduct[policy.id] = newProduct.id;
+  persist();
+  return newProduct;
+}
+
+/**
+ * Clone policy (new id), apply to create new Product + Routes, deactivate old product.
+ * Does NOT update existing policy, product, or routes. Does NOT touch bookings.
+ */
+export function clonePolicyAndApply(oldPolicyId, policyData) {
+  const oldPolicy = getPolicyById(oldPolicyId);
+  if (!oldPolicy) return null;
+
+  const newPolicy = addPolicy(policyData);
+  const newProduct = createProductFromPolicy(newPolicy);
+  if (!newProduct) return null;
+
+  const oldProductId = mockDB.policyToProduct[oldPolicyId];
+  if (oldProductId != null) {
+    setProductActive(oldProductId, false);
+  }
+
+  return { policy: newPolicy, product: newProduct };
+}
+
+/**
+ * Create product + routes in one step (unified flow).
+ * Input: { meta: { name, category, venue, exposeStartAt, exposeEndAt, thumbnail, detailImages, description }, schedule: [{ date, totalRounds, roundTimes }], routeConfigs: [{ templateId, name, tripType, price, seatCapacity, minCapacity, departureAddress, perRoundTimes, returnTimeOverride }] }
  */
 export function createProductWithRoutes(input) {
   const { meta = {}, schedule = [], routeConfigs = [] } = input;
@@ -181,8 +254,8 @@ export function createProductWithRoutes(input) {
     category: meta.category || '콘서트',
     venue,
     dates,
-    thumbnail: meta.thumbnail || meta.images?.thumbnail || '',
-    detailImages: Array.isArray(meta.detailImages) ? meta.detailImages : (meta.images?.detailImages || []),
+    thumbnail: meta.thumbnail || '',
+    detailImages: Array.isArray(meta.detailImages) ? meta.detailImages : [],
     description: meta.description || '',
     active: true,
     exposeStartAt: meta.exposeStartAt || dates[0] || new Date().toISOString().slice(0, 10),
@@ -235,8 +308,15 @@ export function getProducts() {
   return mockDB.products;
 }
 
+function toProductId(id) {
+  const n = Number(id);
+  return Number.isFinite(n) ? n : NaN;
+}
+
 export function getProductById(id) {
-  return mockDB.products.find((p) => p.id === Number(id));
+  const pid = toProductId(id);
+  if (pid !== pid) return undefined; // NaN check
+  return mockDB.products.find((p) => p.id === pid);
 }
 
 export function addProduct(product) {
@@ -261,21 +341,38 @@ export function getActiveProducts() {
 }
 
 export function setProductActive(productId, active) {
-  const product = mockDB.products.find((p) => p.id === Number(productId));
+  const pid = toProductId(productId);
+  if (pid !== pid) return null;
+  const product = mockDB.products.find((p) => p.id === pid);
   if (!product) return null;
   product.active = active;
   persist();
   return product;
 }
 
+/** 상품 메타/노출/이미지 업데이트. persist() 호출. */
+export function updateProduct(productId, updates) {
+  const pid = toProductId(productId);
+  if (pid !== pid) return null;
+  const product = mockDB.products.find((p) => p.id === pid);
+  if (!product) return null;
+  const allowed = ['title', 'exposeStartAt', 'exposeEndAt', 'thumbnail', 'detailImages', 'description', 'category', 'venue'];
+  allowed.forEach((key) => {
+    if (updates[key] !== undefined) product[key] = updates[key];
+  });
+  const ok = persist();
+  return ok ? product : null;
+}
+
 // ─── Route Read ───
 
 export function getRoutesByProductId(productId) {
-  return mockDB.routes[Number(productId)] || [];
+  const pid = toProductId(productId);
+  return mockDB.routes[pid] || [];
 }
 
 export function getRoutesByProductIdAndType(productId, tripType) {
-  const routes = mockDB.routes[Number(productId)] || [];
+  const routes = mockDB.routes[toProductId(productId)] || [];
   if (!tripType) return routes;
   return routes.filter((r) => r.tripType === tripType);
 }
@@ -283,7 +380,8 @@ export function getRoutesByProductIdAndType(productId, tripType) {
 // ─── Route CRUD ───
 
 export function addRoute(productId, route) {
-  const pid = Number(productId);
+  const pid = toProductId(productId);
+  if (pid !== pid || !mockDB.products.some((p) => p.id === pid)) return null;
   if (!mockDB.routes[pid]) mockDB.routes[pid] = [];
   const newRoute = {
     ...route,
@@ -299,7 +397,10 @@ export function addRoute(productId, route) {
     returnArrivalTime: route.returnArrivalTime || '',
   };
   mockDB.routes[pid].push(newRoute);
-  persist();
+  if (!persist()) {
+    mockDB.routes[pid].pop();
+    return null;
+  }
   return newRoute;
 }
 
@@ -309,18 +410,14 @@ export function updateRoute(productId, routeId, updated) {
   if (!routes) return null;
   const idx = routes.findIndex((r) => r.id === routeId);
   if (idx === -1) return null;
-  const current = routes[idx];
-  const newSeatCapacity = updated.seatCapacity !== undefined ? Number(updated.seatCapacity) : current.seatCapacity;
-  if (current.reserved > newSeatCapacity)
-    return null;
-  routes[idx] = { ...current, ...updated };
+  routes[idx] = { ...routes[idx], ...updated };
   routes[idx].status = computeStatus(routes[idx]);
   persist();
   return routes[idx];
 }
 
 export function deleteRoute(productId, routeId) {
-  const pid = Number(productId);
+  const pid = toProductId(productId);
   const routes = mockDB.routes[pid];
   if (!routes) return false;
   const idx = routes.findIndex((r) => r.id === routeId);
@@ -333,7 +430,10 @@ export function deleteRoute(productId, routeId) {
 // ─── Status Helpers ───
 
 export function getRemaining(route) {
-  return route.seatCapacity - route.reserved;
+  if (!route) return 0;
+  const cap = route.seatCapacity ?? 0;
+  const res = route.reserved ?? 0;
+  return Math.max(0, cap - res);
 }
 
 export function getRouteStatus(route) {
@@ -348,38 +448,23 @@ export function isBookable(route) {
   return route.status === ROUTE_STATUS.RECRUITING || route.status === ROUTE_STATUS.CONFIRMED;
 }
 
-// ─── Reservation ───
-
-function isProductExposed(product) {
-  if (!product || product.active === false) return false;
-  const now = new Date();
-  if (product.exposeStartAt) {
-    const start = new Date(product.exposeStartAt + 'T00:00:00');
-    if (now < start) return false;
-  }
-  if (product.exposeEndAt) {
-    const end = new Date(product.exposeEndAt + 'T23:59:59');
-    if (now > end) return false;
-  }
-  return true;
-}
+// ─── Reservation (DO NOT USE FOR BOOKING FLOW) ───
+// These functions mutate route.reserved in memory. They must NOT be used for
+// production booking flow. Seat capacity changes MUST occur only in DB RPC
+// (bookingService.createBooking / cancelBooking → Supabase RPC). Use bookingService
+// for all create/cancel so that overbooking is prevented by atomic DB transactions.
 
 export function reserveSeats(productId, routeId, quantity) {
   const qtyError = validateQuantity(quantity);
   if (qtyError) return { success: false, message: qtyError };
 
-  const pid = Number(productId);
+  const pid = toProductId(productId);
+  if (pid !== pid) return { success: false, message: '상품을 찾을 수 없습니다.' };
   const product = mockDB.products.find((p) => p.id === pid);
   if (!product) return { success: false, message: '상품을 찾을 수 없습니다.' };
   if (product.active === false) return { success: false, message: '현재 판매 중이 아닌 상품입니다.' };
 
-  if (!product.dates || product.dates.length === 0)
-    return { success: false, message: '일정이 없는 상품은 예약할 수 없습니다.' };
-
-  if (!isProductExposed(product))
-    return { success: false, message: '현재 노출 기간이 아닙니다. 노출 기간을 확인해 주세요.' };
-
-  const lastDate = product.dates[product.dates.length - 1];
+  const lastDate = product.dates?.[product.dates.length - 1];
   if (lastDate && new Date(lastDate + 'T23:59:59') < new Date())
     return { success: false, message: '행사가 종료된 상품입니다.' };
 
@@ -387,9 +472,6 @@ export function reserveSeats(productId, routeId, quantity) {
   if (!routes) return { success: false, message: '노선을 찾을 수 없습니다.' };
   const route = routes.find((r) => r.id === routeId);
   if (!route) return { success: false, message: '노선을 찾을 수 없습니다.' };
-
-  if (route.reserved > route.seatCapacity)
-    return { success: false, message: '노선 데이터 오류(예약 수 초과)입니다. 관리자에게 문의하세요.' };
 
   if (!isBookable(route))
     return { success: false, message: '현재 예약할 수 없는 노선입니다.' };
@@ -400,7 +482,12 @@ export function reserveSeats(productId, routeId, quantity) {
 
   route.reserved += quantity;
   route.status = computeStatus(route);
-  persist();
+  const saved = persist();
+  if (!saved) {
+    route.reserved -= quantity;
+    route.status = computeStatus(route);
+    return { success: false, message: '저장에 실패했습니다. 저장 공간을 확인한 뒤 다시 시도해 주세요.' };
+  }
   return {
     success: true,
     route: { ...route },
@@ -409,11 +496,13 @@ export function reserveSeats(productId, routeId, quantity) {
   };
 }
 
+/** Must not be used for booking flow; seat release must go through bookingService.cancelBooking (RPC). */
 export function cancelReservation(productId, routeId, quantity) {
   const qtyError = validateQuantity(quantity);
   if (qtyError) return { success: false, message: qtyError };
 
-  const pid = Number(productId);
+  const pid = toProductId(productId);
+  if (pid !== pid) return { success: false, message: '노선을 찾을 수 없습니다.' };
   const routes = mockDB.routes[pid];
   if (!routes) return { success: false, message: '노선을 찾을 수 없습니다.' };
   const route = routes.find((r) => r.id === routeId);
@@ -424,9 +513,6 @@ export function cancelReservation(productId, routeId, quantity) {
 
   if (quantity > route.reserved)
     return { success: false, message: '취소 수량이 예약 수량을 초과합니다.' };
-
-  if (route.reserved > route.seatCapacity)
-    return { success: false, message: '노선 데이터 오류입니다. 관리자에게 문의하세요.' };
 
   route.reserved -= quantity;
   route.status = computeStatus(route);
@@ -442,7 +528,7 @@ export function cancelReservation(productId, routeId, quantity) {
 // ─── Admin Status Control ───
 
 export function closeRoute(productId, routeId) {
-  const pid = Number(productId);
+  const pid = toProductId(productId);
   const routes = mockDB.routes[pid];
   if (!routes) return null;
   const route = routes.find((r) => r.id === routeId);
@@ -453,7 +539,7 @@ export function closeRoute(productId, routeId) {
 }
 
 export function reopenRoute(productId, routeId) {
-  const pid = Number(productId);
+  const pid = toProductId(productId);
   const routes = mockDB.routes[pid];
   if (!routes) return null;
   const route = routes.find((r) => r.id === routeId);
@@ -464,7 +550,7 @@ export function reopenRoute(productId, routeId) {
 }
 
 export function setRouteInactive(productId, routeId) {
-  const pid = Number(productId);
+  const pid = toProductId(productId);
   const routes = mockDB.routes[pid];
   if (!routes) return null;
   const route = routes.find((r) => r.id === routeId);

@@ -1,8 +1,10 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useParams, Link, useNavigate, useLocation } from 'react-router-dom';
 import * as productService from '../../services/productService';
 import * as routeService from '../../services/routeService';
 import * as bookingHistoryService from '../../services/bookingHistoryService';
+import * as bookingService from '../../services/bookingService';
+import { ImageWithFallback } from '../../components/ImageWithFallback';
 
 const { ROUTE_STATUS } = routeService;
 const { BOOKING_STATUS } = bookingHistoryService;
@@ -44,14 +46,65 @@ function RoutesSection({ productId, routes, onRefresh, hasBookings = false, rout
     return true;
   };
 
-  const handleAdd = () => { if (hasBookings) { alert('예약이 있는 상품에는 노선을 추가할 수 없습니다.'); return; } if (!validateForm()) return; routeService.create(productId, buildRouteData()); onRefresh(); resetForm(); };
-  const handleUpdate = () => { if (hasBookings) { alert('예약이 있는 상품의 노선은 수정할 수 없습니다.'); return; } if (!editingId || !validateForm()) return; routeService.update(productId, editingId, buildRouteData()); onRefresh(); resetForm(); };
-  const handleDelete = (routeId) => { if (!window.confirm('정말 삭제하시겠습니까?')) return; const result = routeService.remove(productId, routeId); if (result.success) onRefresh(); else alert(result.message || '삭제할 수 없습니다.'); };
-  const handleSetInactive = (route) => { if (!window.confirm(`"${route.name}" 노선을 비활성 처리하시겠습니까? 예약된 고객은 취소만 가능합니다.`)) return; routeService.setInactive(productId, route.id); onRefresh(); };
-  const handleToggleClose = (route) => {
-    if (route.status === ROUTE_STATUS.CLOSED || route.status === ROUTE_STATUS.INACTIVE) { routeService.reopen(productId, route.id); }
-    else { if (!window.confirm(`"${route.name}" 노선을 마감하시겠습니까?`)) return; routeService.close(productId, route.id); }
-    onRefresh();
+  const handleAdd = async () => {
+    if (hasBookings) { alert('예약이 있는 상품에는 노선을 추가할 수 없습니다.'); return; }
+    if (!validateForm()) return;
+    try {
+      const created = await routeService.create(productId, buildRouteData());
+      if (!created) alert('노선 추가에 실패했습니다.');
+      else onRefresh();
+      resetForm();
+    } catch (e) {
+      alert(e?.message || '노선 추가에 실패했습니다.');
+    }
+  };
+  const handleUpdate = async () => {
+    if (hasBookings) { alert('예약이 있는 상품의 노선은 수정할 수 없습니다.'); return; }
+    if (!editingId || !validateForm()) return;
+    try {
+      const updated = await routeService.update(productId, editingId, buildRouteData());
+      if (!updated) {
+        alert('좌석 수는 현재 예약 수보다 적게 설정할 수 없습니다. 수정 내용을 확인해 주세요.');
+        return;
+      }
+      onRefresh();
+      resetForm();
+    } catch (e) {
+      alert(e?.message || '수정에 실패했습니다.');
+    }
+  };
+  const handleDelete = async (routeId) => {
+    if (!window.confirm('정말 삭제하시겠습니까?')) return;
+    const result = await routeService.remove(productId, routeId);
+    if (result.success) onRefresh();
+    else alert(result.message || '삭제할 수 없습니다.');
+  };
+  const handleSetInactive = async (route) => {
+    if (!window.confirm(`"${route.name}" 노선을 비활성 처리하시겠습니까? 예약된 고객은 취소만 가능합니다.`)) return;
+    try {
+      await routeService.setInactive(productId, route.id);
+      onRefresh();
+    } catch (e) {
+      alert(e?.message || '처리에 실패했습니다.');
+    }
+  };
+  const handleToggleClose = async (route) => {
+    if (route.status === ROUTE_STATUS.CLOSED || route.status === ROUTE_STATUS.INACTIVE) {
+      try {
+        await routeService.reopen(productId, route.id);
+        onRefresh();
+      } catch (e) {
+        alert(e?.message || '재개에 실패했습니다.');
+      }
+    } else {
+      if (!window.confirm(`"${route.name}" 노선을 마감하시겠습니까?`)) return;
+      try {
+        await routeService.close(productId, route.id);
+        onRefresh();
+      } catch (e) {
+        alert(e?.message || '마감에 실패했습니다.');
+      }
+    }
   };
   const startEdit = (route) => {
     setEditingId(route.id);
@@ -143,32 +196,69 @@ function RoutesSection({ productId, routes, onRefresh, hasBookings = false, rout
 
 /* ─────────────── 예약 현황 탭 ─────────────── */
 
-function ReservationsSection({ productId }) {
-  const bookings = bookingHistoryService.getByProductId(productId);
+function ReservationsSection({ productId, bookings = [], onRefresh }) {
+  const [actionMsg, setActionMsg] = useState(null);
+
+  const handleCancel = async (b) => {
+    if (b.status === BOOKING_STATUS.CANCELLED) {
+      setActionMsg('이미 취소된 예약입니다.');
+      return;
+    }
+    if (!window.confirm(`예약 ${b.id}을(를) 취소하시겠습니까? 좌석이 반환됩니다.`)) return;
+    setActionMsg(null);
+    if (import.meta.env.DEV) console.log('[ReservationsSection] cancelBooking', b.id);
+    try {
+      const res = await bookingService.cancelBooking(b.id);
+      if (res.success) {
+        setActionMsg('취소되었고 좌석이 반환되었습니다.');
+        onRefresh?.();
+      } else {
+        setActionMsg(res.message || '취소에 실패했습니다.');
+      }
+    } catch (err) {
+      if (import.meta.env.DEV) console.warn('[ReservationsSection] cancelBooking error', err);
+      setActionMsg(err?.message || '취소에 실패했습니다.');
+    }
+  };
+
   if (bookings.length === 0) return <div className="adm-card" style={{ textAlign: 'center', padding: 40, color: '#a0aec0' }}>예약 내역이 없습니다.</div>;
   return (
-    <div className="admin-table-scroll">
-      <table className="admin-table">
-        <thead><tr><th>예약번호</th><th>예약자</th><th>연락처</th><th>노선</th><th>유형</th><th style={{ textAlign: 'center' }}>수량</th><th style={{ textAlign: 'right' }}>금액</th><th style={{ textAlign: 'center' }}>상태</th><th>일시</th></tr></thead>
-        <tbody>
-          {bookings.map((b) => {
-            const isCancelled = b.status === BOOKING_STATUS.CANCELLED;
-            return (
-              <tr key={b.id} style={{ opacity: isCancelled ? 0.5 : 1 }}>
-                <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{b.id}</td>
-                <td>{b.buyerName || '-'}</td><td style={{ fontSize: 12 }}>{b.buyerPhone || '-'}</td>
-                <td>{b.routeName}</td><td>{b.tripType}</td>
-                <td style={{ textAlign: 'center' }}>{b.quantity}매</td>
-                <td style={{ textAlign: 'right' }}>{b.totalPrice.toLocaleString()}원</td>
-                <td style={{ textAlign: 'center' }}>
-                  <span className={`badge ${isCancelled ? 'badge--sold-out' : b.checkedIn ? 'badge--available' : 'badge--confirmed'}`}>{isCancelled ? '취소' : b.checkedIn ? '탑승완료' : '확정'}</span>
-                </td>
-                <td style={{ fontSize: 12, color: '#718096' }}>{new Date(b.createdAt).toLocaleDateString('ko-KR')}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+    <div className="adm-card">
+      {actionMsg && (
+        <div style={{ marginBottom: 12, padding: 10, borderRadius: 8, background: '#f0f9ff', color: '#0369a1', fontSize: 13 }}>
+          {actionMsg}
+        </div>
+      )}
+      <div className="admin-table-scroll">
+        <table className="admin-table">
+          <thead><tr><th>예약번호</th><th>예약자</th><th>연락처</th><th>노선</th><th>유형</th><th style={{ textAlign: 'center' }}>수량</th><th style={{ textAlign: 'right' }}>금액</th><th style={{ textAlign: 'center' }}>상태</th><th>일시</th><th style={{ textAlign: 'center' }}>관리</th></tr></thead>
+          <tbody>
+            {bookings.map((b) => {
+              const isCancelled = b.status === BOOKING_STATUS.CANCELLED;
+              return (
+                <tr key={b.id} style={{ opacity: isCancelled ? 0.5 : 1 }}>
+                  <td style={{ fontFamily: 'monospace', fontSize: 12 }}>{b.id}</td>
+                  <td>{b.buyerName || '-'}</td><td style={{ fontSize: 12 }}>{b.buyerPhone || '-'}</td>
+                  <td>{b.routeName}</td><td>{b.tripType}</td>
+                  <td style={{ textAlign: 'center' }}>{b.quantity}매</td>
+                  <td style={{ textAlign: 'right' }}>{(b.totalPrice ?? 0).toLocaleString()}원</td>
+                  <td style={{ textAlign: 'center' }}>
+                    <span className={`badge ${isCancelled ? 'badge--sold-out' : b.checkedIn ? 'badge--available' : 'badge--confirmed'}`}>{isCancelled ? '취소' : b.checkedIn ? '탑승완료' : '확정'}</span>
+                  </td>
+                  <td style={{ fontSize: 12, color: '#718096' }}>{b.createdAt ? new Date(b.createdAt).toLocaleDateString('ko-KR') : '-'}</td>
+                  <td style={{ textAlign: 'center' }}>
+                    {!isCancelled && (
+                      <button type="button" className="admin-btn admin-btn--sm admin-btn--off" onClick={() => handleCancel(b)}>
+                        취소
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -188,26 +278,22 @@ function SettingsSection({ product, onRefresh }) {
   const [exposeEnd, setExposeEnd] = useState(product.exposeEndAt || '');
   const [exposeError, setExposeError] = useState('');
 
-  const handleToggleActive = () => {
-    if (isActive) productService.deactivate(product.id);
-    else productService.activate(product.id);
+  const handleToggleActive = async () => {
+    if (isActive) await productService.deactivate(product.id);
+    else await productService.activate(product.id);
     onRefresh();
   };
 
-  const handleExposeSave = () => {
+  const handleExposeSave = async () => {
     if (exposeStart && exposeEnd && exposeStart > exposeEnd) {
       setExposeError('노출 시작일이 종료일보다 늦을 수 없습니다.');
       return;
     }
     setExposeError('');
-    const p = productService.getById(product.id);
-    if (p) { p.exposeStartAt = exposeStart; p.exposeEndAt = exposeEnd; }
-    try { localStorage.setItem('shuttlebus_db', JSON.stringify(JSON.parse(localStorage.getItem('shuttlebus_db') || '{}'))); } catch { /* ignore */ }
-    const raw = localStorage.getItem('shuttlebus_db');
-    if (raw) {
-      const db = JSON.parse(raw);
-      const target = db.products?.find((pp) => pp.id === product.id);
-      if (target) { target.exposeStartAt = exposeStart; target.exposeEndAt = exposeEnd; localStorage.setItem('shuttlebus_db', JSON.stringify(db)); }
+    const updated = await productService.updateProduct(product.id, { exposeStartAt: exposeStart, exposeEndAt: exposeEnd });
+    if (!updated) {
+      alert('저장에 실패했습니다.');
+      return;
     }
     onRefresh();
     alert('노출 기간이 저장되었습니다.');
@@ -217,40 +303,24 @@ function SettingsSection({ product, onRefresh }) {
     const file = e.target.files?.[0];
     if (!file) return;
     const url = await fileToDataUrl(file);
-    const raw = localStorage.getItem('shuttlebus_db');
-    if (raw) {
-      const db = JSON.parse(raw);
-      const target = db.products?.find((pp) => pp.id === product.id);
-      if (target) { target.thumbnail = url; localStorage.setItem('shuttlebus_db', JSON.stringify(db)); }
-    }
-    const p = productService.getById(product.id);
-    if (p) p.thumbnail = url;
+    const updated = await productService.updateProduct(product.id, { thumbnail: url });
+    if (!updated) alert('저장에 실패했습니다. 저장 공간을 확인한 뒤 다시 시도해 주세요.');
     onRefresh();
   };
 
   const handleDetailUpload = async (e) => {
     const files = Array.from(e.target.files || []);
     const urls = await Promise.all(files.map(fileToDataUrl));
-    const raw = localStorage.getItem('shuttlebus_db');
-    if (raw) {
-      const db = JSON.parse(raw);
-      const target = db.products?.find((pp) => pp.id === product.id);
-      if (target) { target.detailImages = [...(target.detailImages || []), ...urls]; localStorage.setItem('shuttlebus_db', JSON.stringify(db)); }
-    }
-    const p = productService.getById(product.id);
-    if (p) p.detailImages = [...(p.detailImages || []), ...urls];
+    const current = (product.detailImages || []).slice();
+    const updated = await productService.updateProduct(product.id, { detailImages: [...current, ...urls] });
+    if (!updated) alert('저장에 실패했습니다. 저장 공간을 확인한 뒤 다시 시도해 주세요.');
     onRefresh();
   };
 
-  const removeDetailImage = (idx) => {
-    const raw = localStorage.getItem('shuttlebus_db');
-    if (raw) {
-      const db = JSON.parse(raw);
-      const target = db.products?.find((pp) => pp.id === product.id);
-      if (target && target.detailImages) { target.detailImages.splice(idx, 1); localStorage.setItem('shuttlebus_db', JSON.stringify(db)); }
-    }
-    const p = productService.getById(product.id);
-    if (p && p.detailImages) p.detailImages.splice(idx, 1);
+  const removeDetailImage = async (idx) => {
+    const next = (product.detailImages || []).filter((_, i) => i !== idx);
+    const updated = await productService.updateProduct(product.id, { detailImages: next });
+    if (!updated) alert('저장에 실패했습니다.');
     onRefresh();
   };
 
@@ -306,7 +376,7 @@ function SettingsSection({ product, onRefresh }) {
           <input ref={thumbnailRef} type="file" accept="image/*" onChange={handleThumbnailUpload} style={{ display: 'none' }} />
           {product.thumbnail ? (
             <div style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-              <img src={product.thumbnail} alt="thumb" style={{ width: 120, borderRadius: 8, border: '1px solid #e2e8f0' }} />
+              <ImageWithFallback src={product.thumbnail} alt="thumb" style={{ width: 120, height: 90, objectFit: 'cover', borderRadius: 8, border: '1px solid #e2e8f0' }} />
               <button className="admin-btn admin-btn--secondary" onClick={() => thumbnailRef.current?.click()}>변경</button>
             </div>
           ) : (
@@ -321,7 +391,7 @@ function SettingsSection({ product, onRefresh }) {
             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
               {product.detailImages.map((img, i) => (
                 <div key={i} style={{ position: 'relative', width: 80 }}>
-                  <img src={img} alt={`d-${i}`} style={{ width: '100%', borderRadius: 6, border: '1px solid #e2e8f0' }} />
+                  <ImageWithFallback src={img} alt={`d-${i}`} style={{ width: '100%', borderRadius: 6, border: '1px solid #e2e8f0' }} />
                   <button onClick={() => removeDetailImage(i)}
                     style={{ position: 'absolute', top: 2, right: 2, width: 20, height: 20, borderRadius: '50%', border: 'none', background: 'rgba(0,0,0,0.5)', color: '#fff', cursor: 'pointer', fontSize: 12, lineHeight: 1 }}>×</button>
                 </div>
@@ -347,9 +417,21 @@ export default function ProductDetail() {
   const navigate = useNavigate();
   const { state: locState } = useLocation();
   const [tab, setTab] = useState(locState?.tab || 'routes');
-  const [, refresh] = useState(0);
+  const [refreshCount, setRefreshCount] = useState(0);
+  const [product, setProduct] = useState(null);
+  const [loading, setLoading] = useState(true);
 
-  const product = productService.getById(id);
+  useEffect(() => {
+    productService.getById(id).then(setProduct).catch(() => setProduct(null)).finally(() => setLoading(false));
+  }, [id, refreshCount]);
+
+  if (loading) {
+    return (
+      <div className="adm-page">
+        <p className="adm-page--error__text">로딩 중...</p>
+      </div>
+    );
+  }
   if (!product) {
     return (
       <div className="adm-page adm-page--not-found">
@@ -359,14 +441,22 @@ export default function ProductDetail() {
     );
   }
 
-  const routes = routeService.getByProductId(id);
+  const [bookings, setBookings] = useState([]);
+  const [routes, setRoutes] = useState([]);
+  useEffect(() => {
+    bookingHistoryService.getByProductId(id).then(setBookings).catch(() => setBookings([]));
+  }, [id, refreshCount]);
+  useEffect(() => {
+    routeService.getByProductId(id).then(setRoutes).catch(() => setRoutes([]));
+  }, [id, refreshCount]);
+
   const status = productService.getExposureStatusForAdmin(product);
   const dateDisplay = productService.getDateDisplay(product);
-  const bookings = bookingHistoryService.getByProductId(id);
   const activeBookings = bookings.filter((b) => b.status === BOOKING_STATUS.CONFIRMED);
   const totalRevenue = activeBookings.reduce((s, b) => s + b.totalPrice, 0);
-  const totalCapacity = routes.reduce((s, r) => s + r.seatCapacity, 0);
-  const totalReserved = routes.reduce((s, r) => s + r.reserved, 0);
+  // Display only: read route data; seat capacity changes only in DB RPC (bookingService).
+  const totalCapacity = routes.reduce((s, r) => s + (r.seatCapacity ?? 0), 0);
+  const totalReserved = routes.reduce((s, r) => s + (r.reserved ?? 0), 0);
   const fillRate = totalCapacity > 0 ? Math.round((totalReserved / totalCapacity) * 100) : 0;
 
   return (
@@ -381,11 +471,14 @@ export default function ProductDetail() {
       {/* Summary Header */}
       <div className="adm-card" style={{ marginBottom: 24 }}>
         <div style={{ display: 'flex', gap: 20, alignItems: 'flex-start' }}>
-          {product.thumbnail ? (
-            <img src={product.thumbnail} alt={product.title} style={{ width: 96, height: 96, borderRadius: 10, objectFit: 'cover', flexShrink: 0 }} />
-          ) : (
-            <div style={{ width: 96, height: 96, borderRadius: 10, background: '#e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, color: '#a0aec0', fontSize: 12 }}>No Image</div>
-          )}
+          <ImageWithFallback
+            src={product.thumbnail}
+            alt={product.title}
+            style={{ width: 96, height: 96, borderRadius: 10, objectFit: 'cover', flexShrink: 0 }}
+            placeholderNode={
+              <div style={{ width: 96, height: 96, borderRadius: 10, background: '#e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, color: '#a0aec0', fontSize: 12 }}>No Image</div>
+            }
+          />
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
               <h1 style={{ fontSize: 20, fontWeight: 700, margin: 0 }}>{product.title}</h1>
@@ -419,9 +512,15 @@ export default function ProductDetail() {
         ))}
       </div>
 
-      {tab === 'routes' && <RoutesSection productId={id} routes={routes} onRefresh={() => refresh((n) => n + 1)} hasBookings={activeBookings.length > 0} routeIdsWithBookings={new Set(activeBookings.map((b) => b.routeId))} />}
-      {tab === 'reservations' && <ReservationsSection productId={id} />}
-      {tab === 'settings' && <SettingsSection product={product} onRefresh={() => refresh((n) => n + 1)} />}
+      {tab === 'routes' && <RoutesSection productId={id} routes={routes} onRefresh={() => setRefreshCount((n) => n + 1)} hasBookings={activeBookings.length > 0} routeIdsWithBookings={new Set(activeBookings.map((b) => b.routeId))} />}
+      {tab === 'reservations' && (
+        <ReservationsSection
+          productId={id}
+          bookings={bookings}
+          onRefresh={() => bookingHistoryService.getByProductId(id).then(setBookings).catch(() => setBookings([]))}
+        />
+      )}
+      {tab === 'settings' && <SettingsSection product={product} onRefresh={() => setRefreshCount((n) => n + 1)} />}
     </div>
   );
 }

@@ -1,34 +1,37 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import * as productService from '../../services/productService';
-import * as wishlistService from '../../services/wishlistService';
+import { useWishlist } from '../../hooks/useWishlist';
 import {
-  getByProductIdAndType,
   getRemaining,
   isBookable,
   getPublicStatusLabel,
   publicStatusToCssClass,
 } from '../../services/routeService';
+import { ImageWithFallback } from '../../components/ImageWithFallback';
 
-/* ─── SafeImage ─── */
-
+/* ─── SafeImage: hero and detail images with fallback ─── */
 function SafeImage({ src, alt, className, style, placeholderText = '이미지 없음', fillParent = false }) {
-  const [broken, setBroken] = useState(false);
-  const handleError = useCallback(() => setBroken(true), []);
-  if (!src || broken) {
-    const phStyle = fillParent
-      ? { position: 'absolute', inset: 0 }
-      : { aspectRatio: '16/9', width: '100%', ...style };
-    return (
-      <div className="img-placeholder" style={phStyle}>
-        <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ marginBottom: 6, opacity: 0.5 }}>
-          <rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="m21 15-5-5L5 21" />
-        </svg>
-        <div>{placeholderText}</div>
-      </div>
-    );
-  }
-  return <img className={className} src={src} alt={alt} style={style} onError={handleError} />;
+  const placeholderNode = (
+    <div
+      className="img-placeholder"
+      style={fillParent ? { position: 'absolute', inset: 0 } : { aspectRatio: '16/9', width: '100%', ...style }}
+    >
+      <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" style={{ marginBottom: 6, opacity: 0.5 }}>
+        <rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="m21 15-5-5L5 21" />
+      </svg>
+      <div>{placeholderText}</div>
+    </div>
+  );
+  return (
+    <ImageWithFallback
+      src={src}
+      alt={alt}
+      className={className}
+      style={style}
+      placeholderNode={placeholderNode}
+    />
+  );
 }
 
 /* ─── Icons ─── */
@@ -77,13 +80,23 @@ function BookingModal({ product, open, onClose, onComplete }) {
     return () => { document.body.style.overflow = ''; };
   }, [open]);
 
-  const routes = getByProductIdAndType(product.id, tripType);
+  const routesFromProduct = Array.isArray(product.routes) ? product.routes : [];
+  const routes = tripType
+    ? routesFromProduct.filter((r) => (r.tripType ?? r.trip_type) === tripType)
+    : routesFromProduct;
   const selectedRoute = routes.find((r) => r.id === selectedRouteId);
   const remaining = selectedRoute ? getRemaining(selectedRoute) : 0;
   const canBook = selectedRoute ? isBookable(selectedRoute) && remaining > 0 : false;
-  const totalPrice = selectedRoute ? selectedRoute.price * quantity : 0;
+  const totalPrice = selectedRoute ? (selectedRoute.price ?? 0) * quantity : 0;
 
-  const isComplete = tripType && selectedDate && selectedRouteId && canBook && quantity > 0;
+  useEffect(() => {
+    if (selectedRoute && remaining >= 0) {
+      setQuantity((q) => Math.min(remaining, Math.max(1, q)));
+    }
+  }, [selectedRouteId, remaining]);
+
+  const quantityValid = quantity >= 1 && quantity <= remaining;
+  const isComplete = tripType && selectedDate && selectedRouteId && canBook && quantity > 0 && quantityValid;
 
   const handleNext = () => {
     if (!isComplete) return;
@@ -188,7 +201,10 @@ function BookingModal({ product, open, onClose, onComplete }) {
                           )}
                         </div>
                         <div className="route-card__right">
-                          <span className="route-card__price">{r.price.toLocaleString()}원</span>
+                          <span className="route-card__price">{(r.price ?? 0).toLocaleString()}원</span>
+                          <span style={{ fontSize: 12, color: rRemaining > 0 ? '#059669' : '#a0aec0', marginTop: 2, display: 'block' }}>
+                            잔여 {rRemaining}석
+                          </span>
                           <span className={`badge ${publicStatusToCssClass(r)}`}>{rLabel.text}</span>
                         </div>
                       </div>
@@ -202,7 +218,7 @@ function BookingModal({ product, open, onClose, onComplete }) {
           {/* Step 4: Quantity */}
           {selectedRoute && canBook && (
             <div className="modal-step">
-              <div className="modal-step__label">수량</div>
+              <div className="modal-step__label">수량 (잔여 {remaining}석)</div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
                 <div className="qty-stepper">
                   <button className="qty-stepper__btn" onClick={() => setQuantity((q) => Math.max(1, q - 1))} disabled={quantity <= 1}>−</button>
@@ -210,6 +226,12 @@ function BookingModal({ product, open, onClose, onComplete }) {
                   <button className="qty-stepper__btn" onClick={() => setQuantity((q) => Math.min(remaining, q + 1))} disabled={quantity >= remaining}>+</button>
                 </div>
               </div>
+              {quantity > remaining && remaining > 0 && (
+                <p style={{ fontSize: 13, color: '#dc2626', marginTop: 8 }}>잔여 좌석({remaining}석)을 초과할 수 없습니다.</p>
+              )}
+              {quantity <= 0 && (
+                <p style={{ fontSize: 13, color: '#dc2626', marginTop: 8 }}>수량은 1 이상이어야 합니다.</p>
+              )}
             </div>
           )}
 
@@ -239,7 +261,7 @@ function BookingModal({ product, open, onClose, onComplete }) {
             disabled={!isComplete}
             style={isComplete ? { background: '#1a73e8' } : {}}
           >
-            {!tripType ? '이동 유형을 선택하세요' : !selectedDate ? '날짜를 선택하세요' : !selectedRouteId ? '노선을 선택하세요' : isComplete ? `${totalPrice.toLocaleString()}원 예약하기` : '예약 불가'}
+            {!tripType ? '이동 유형을 선택하세요' : !selectedDate ? '날짜를 선택하세요' : !selectedRouteId ? '노선을 선택하세요' : !quantityValid ? `수량을 확인하세요 (잔여 ${remaining}석)` : isComplete ? `${totalPrice.toLocaleString()}원 예약하기` : '예약 불가'}
           </button>
         </div>
       </div>
@@ -252,10 +274,23 @@ function BookingModal({ product, open, onClose, onComplete }) {
 export default function Detail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const [, refresh] = useState(0);
+  const { has: hasWishlist, toggle: toggleWishlist } = useWishlist();
   const [modalOpen, setModalOpen] = useState(false);
-  const product = productService.getById(id);
+  const [product, setProduct] = useState(null);
+  const [loading, setLoading] = useState(true);
 
+  useEffect(() => {
+    if (import.meta.env.DEV && id) console.debug('[Detail] loading product id', id);
+    productService.getById(id).then(setProduct).catch(() => setProduct(null)).finally(() => setLoading(false));
+  }, [id]);
+
+  if (loading) {
+    return (
+      <div className="page" style={{ textAlign: 'center', paddingTop: 60 }}>
+        <p style={{ color: '#666' }}>로딩 중...</p>
+      </div>
+    );
+  }
   if (!product || product.active === false || !productService.isExposed(product)) {
     return (
       <div className="page" style={{ textAlign: 'center', paddingTop: 60 }}>
@@ -288,10 +323,10 @@ export default function Detail() {
         </span>
         <button
           className="heart-btn heart-btn--hero"
-          onClick={() => { wishlistService.toggle(product.id); refresh((n) => n + 1); }}
-          aria-label={wishlistService.has(product.id) ? '찜 해제' : '찜하기'}
+          onClick={() => toggleWishlist(product.id)}
+          aria-label={hasWishlist(product.id) ? '찜 해제' : '찜하기'}
         >
-          <svg width="26" height="26" viewBox="0 0 24 24" fill={wishlistService.has(product.id) ? '#ff4757' : 'none'} stroke={wishlistService.has(product.id) ? '#ff4757' : '#fff'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill={hasWishlist(product.id) ? '#ff4757' : 'none'} stroke={hasWishlist(product.id) ? '#ff4757' : '#fff'} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" />
           </svg>
         </button>

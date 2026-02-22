@@ -18,7 +18,7 @@ export default function CheckinVerify() {
   const [bookingIdInput, setBookingIdInput] = useState('');
   const [result, setResult] = useState({ status: R.IDLE, message: '', booking: null, searchResults: null });
 
-  const performCheckIn = (booking) => {
+  const performCheckIn = async (booking) => {
     if (booking.status === bookingHistoryService.BOOKING_STATUS.CANCELLED) {
       setResult({ status: R.ERROR, message: '취소된 예약입니다. 체크인할 수 없습니다.' });
       return;
@@ -31,7 +31,7 @@ export default function CheckinVerify() {
       });
       return;
     }
-    const res = bookingHistoryService.checkIn(booking.id);
+    const res = await bookingHistoryService.checkIn(booking.id);
     if (!res.success) {
       setResult({ status: R.ERROR, message: res.message });
       return;
@@ -39,7 +39,7 @@ export default function CheckinVerify() {
     setResult({ status: R.SUCCESS, message: '체크인이 완료되었습니다.', booking: res.booking });
   };
 
-  const handleVerify = (e) => {
+  const handleVerify = async (e) => {
     e.preventDefault();
     const trimmedId = bookingHistoryService.normalizeBookingId(bookingIdInput);
     if (!trimmedId) {
@@ -47,9 +47,9 @@ export default function CheckinVerify() {
       return;
     }
 
-    let booking = bookingHistoryService.getById(trimmedId);
+    let booking = await bookingHistoryService.getById(trimmedId);
     if (!booking) {
-      const searchResults = bookingHistoryService.searchBookings(trimmedId);
+      const searchResults = await bookingHistoryService.searchBookings(trimmedId);
       if (searchResults.length === 0) {
         setResult({ status: R.ERROR, message: `"${trimmedId}"와 일치하는 예약을 찾을 수 없습니다.` });
         return;
@@ -67,7 +67,7 @@ export default function CheckinVerify() {
       }
     }
 
-    performCheckIn(booking);
+    await performCheckIn(booking);
   };
 
   const handleReset = () => {

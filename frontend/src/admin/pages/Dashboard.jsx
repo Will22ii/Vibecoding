@@ -1,112 +1,225 @@
+import { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
+import * as dashboardService from '../../services/dashboardService';
 import * as productService from '../../services/productService';
-import * as bookingHistoryService from '../../services/bookingHistoryService';
-
-const { BOOKING_STATUS } = bookingHistoryService;
 
 export default function Dashboard() {
-  const products = productService.getAll();
-  const allBookings = bookingHistoryService.getAll();
-  const activeBookings = allBookings.filter((b) => b.status === BOOKING_STATUS.CONFIRMED);
-  const cancelledBookings = allBookings.filter((b) => b.status === BOOKING_STATUS.CANCELLED);
-  const checkedInBookings = activeBookings.filter((b) => b.checkedIn);
-  const totalRevenue = activeBookings.reduce((s, b) => s + b.totalPrice, 0);
+  const [metrics, setMetrics] = useState(null);
+  const [routeOccupancy, setRouteOccupancy] = useState([]);
+  const [productSummary, setProductSummary] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
 
-  const today = new Date().toISOString().slice(0, 10);
-  const todayEnd = new Date();
-  todayEnd.setDate(todayEnd.getDate() + 7);
-  const weekEnd = todayEnd.toISOString().slice(0, 10);
+  useEffect(() => {
+    let mounted = true;
+    setLoading(true);
+    setError(null);
 
-  const upcomingEvents = products.filter((p) => {
-    if (p.active === false) return false;
-    return (p.dates || []).some((d) => d >= today && d <= weekEnd);
-  });
+    Promise.all([
+      dashboardService.getDashboardMetrics(),
+      dashboardService.getRouteOccupancy(),
+      dashboardService.getProductSummary(),
+    ])
+      .then(([m, routes, products]) => {
+        if (!mounted) return;
+        setMetrics(m ?? {
+          totalSeats: 0,
+          reservedSeats: 0,
+          remainingSeats: 0,
+          fillRatePct: 0,
+          revenue: 0,
+          productCount: 0,
+          upcomingCount: 0,
+        });
+        setRouteOccupancy(routes ?? []);
+        setProductSummary(products ?? []);
+      })
+      .catch((err) => {
+        if (mounted) {
+          setError(err?.message ?? '대시보드 데이터를 불러오지 못했습니다.');
+          setMetrics({
+            totalSeats: 0,
+            reservedSeats: 0,
+            remainingSeats: 0,
+            fillRatePct: 0,
+            revenue: 0,
+            productCount: 0,
+            upcomingCount: 0,
+          });
+          setRouteOccupancy([]);
+          setProductSummary([]);
+        }
+      })
+      .finally(() => {
+        if (mounted) setLoading(false);
+      });
 
+    return () => { mounted = false; };
+  }, []);
+
+  const m = metrics || {};
+  const fillRatePct = typeof m.fillRatePct === 'number' && !Number.isNaN(m.fillRatePct) ? m.fillRatePct : 0;
+  const revenue = typeof m.revenue === 'number' && !Number.isNaN(m.revenue) ? m.revenue : 0;
   const kpiCards = [
-    { label: '등록 상품', value: products.length, unit: '개', color: '#1a73e8', bg: '#eff6ff' },
-    { label: '이번주 행사', value: upcomingEvents.length, unit: '건', color: '#d97706', bg: '#fffbeb' },
-    { label: '총 예약', value: activeBookings.length, unit: '건', color: '#059669', bg: '#ecfdf5' },
-    { label: '취소', value: cancelledBookings.length, unit: '건', color: '#dc2626', bg: '#fef2f2' },
-    { label: '체크인', value: checkedInBookings.length, unit: '건', color: '#7c3aed', bg: '#f5f3ff' },
-    { label: '총 매출', value: totalRevenue.toLocaleString(), unit: '원', color: '#1a73e8', bg: '#eff6ff' },
+    { label: '총 좌석', value: (m.totalSeats ?? 0).toLocaleString(), unit: '석', color: '#1a73e8', bg: '#eff6ff' },
+    { label: '예약 좌석', value: (m.reservedSeats ?? 0).toLocaleString(), unit: '석', color: '#059669', bg: '#ecfdf5' },
+    { label: '잔여 좌석', value: (m.remainingSeats ?? 0).toLocaleString(), unit: '석', color: '#7c3aed', bg: '#f5f3ff' },
+    { label: '탑승률', value: `${fillRatePct}%`, unit: '', color: '#d97706', bg: '#fffbeb' },
+    { label: '총 매출', value: revenue.toLocaleString(), unit: '원', color: '#1a73e8', bg: '#eff6ff' },
+    { label: '등록 상품', value: m.productCount ?? 0, unit: '개', color: '#4b5563', bg: '#f3f4f6' },
+    { label: '이번주 행사', value: m.upcomingCount ?? 0, unit: '건', color: '#dc2626', bg: '#fef2f2' },
   ];
+
+  const getStatusForSummary = (row) => {
+    const fake = {
+      active: row.active,
+      exposeStartAt: row.exposeStartAt,
+      exposeEndAt: row.exposeEndAt,
+      dates: row.dateDisplay ? row.dateDisplay.split(',').map((s) => s.trim()).filter(Boolean) : [],
+    };
+    return productService.getExposureStatusForAdmin(fake);
+  };
 
   return (
     <div className="adm-page">
       <div className="adm-page__header">
         <h1 className="adm-page__title">대시보드</h1>
-        <p className="adm-page__desc">셔틀버스 운영 현황을 한눈에 확인하세요.</p>
+        <p className="adm-page__desc">셔틀버스 운영 현황을 한눈에 확인하세요. (서버 집계)</p>
       </div>
 
-      {/* KPI */}
-      <div className="adm-section">
-        <div className="adm-kpi-grid">
-          {kpiCards.map((k) => (
-            <div key={k.label} className="adm-kpi" style={{ background: k.bg }}>
-              <div className="adm-kpi__value" style={{ color: k.color }}>
-                {k.value}<span className="adm-kpi__unit">{k.unit}</span>
+      {error && (
+        <div className="adm-card" style={{ marginBottom: 16, background: '#fef2f2', border: '1px solid #fecaca' }}>
+          <p style={{ margin: 0, color: '#dc2626', fontSize: 14 }}>{error}</p>
+        </div>
+      )}
+
+      {loading ? (
+        <div className="adm-section">
+          <p style={{ color: '#64748b' }}>로딩 중...</p>
+        </div>
+      ) : (
+        <>
+          {/* KPI — server aggregates */}
+          <div className="adm-section">
+            <div className="adm-kpi-grid">
+              {kpiCards.map((k) => (
+                <div key={k.label} className="adm-kpi" style={{ background: k.bg }}>
+                  <div className="adm-kpi__value" style={{ color: k.color }}>
+                    {k.value}{k.unit && <span className="adm-kpi__unit">{k.unit}</span>}
+                  </div>
+                  <div className="adm-kpi__label">{k.label}</div>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Route-level occupancy chart */}
+          <div className="adm-section">
+            <h2 className="adm-section__title">노선별 탑승률</h2>
+            {routeOccupancy.length === 0 ? (
+              <div className="adm-card adm-card--empty">
+                <span className="adm-card--empty__text">노선이 없습니다.</span>
               </div>
-              <div className="adm-kpi__label">{k.label}</div>
-            </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Product Summary Table */}
-      <div className="adm-section">
-        <div className="adm-section__header">
-          <h2 className="adm-section__title">상품별 요약</h2>
-          <Link to="/admin/products" className="adm-link">전체 보기 →</Link>
-        </div>
-
-        {products.length === 0 ? (
-          <div className="adm-card adm-card--empty">
-            <span className="adm-card--empty__text">등록된 상품이 없습니다. 상품을 등록하여 운영을 시작하세요.</span>
+            ) : (
+              <div className="adm-card" style={{ padding: 16 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                  {routeOccupancy.slice(0, 20).map((r) => (
+                    <div key={r.routeId} style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                      <div style={{ flex: '1 1 200px', minWidth: 0 }}>
+                        <div style={{ fontSize: 13, fontWeight: 600, color: '#1e293b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.routeName}>
+                          {r.routeName}
+                        </div>
+                        <div style={{ fontSize: 11, color: '#64748b' }}>{r.productTitle}</div>
+                      </div>
+                      <div style={{ width: 120, flexShrink: 0 }}>
+                        {(() => {
+                          const cap = r.seatCapacity ?? 0;
+                          const res = r.reserved ?? 0;
+                          const pct = cap > 0 ? Math.min(100, (res / cap) * 100) : 0;
+                          const displayPct = typeof r.fillRatePct === 'number' && !Number.isNaN(r.fillRatePct) ? r.fillRatePct : pct;
+                          return (
+                            <>
+                              <div style={{ height: 8, background: '#e2e8f0', borderRadius: 4, overflow: 'hidden' }}>
+                                <div
+                                  style={{
+                                    width: `${pct}%`,
+                                    height: '100%',
+                                    background: pct >= 90 ? '#dc2626' : pct >= 50 ? '#f59e0b' : '#22c55e',
+                                    borderRadius: 4,
+                                    transition: 'width 0.2s',
+                                  }}
+                                />
+                              </div>
+                              <div style={{ fontSize: 11, color: '#64748b', marginTop: 2 }}>
+                                {res}/{cap} · {displayPct}%
+                              </div>
+                            </>
+                          );
+                        })()}
+                      </div>
+                    </div>
+                  ))}
+                  {routeOccupancy.length > 20 && (
+                    <p style={{ fontSize: 12, color: '#94a3b8', margin: 0 }}>상위 20개 노선만 표시</p>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
-        ) : (
-          <div className="adm-card adm-card--table">
-            <div className="admin-table-scroll">
-              <table className="admin-table">
-                <thead>
-                  <tr>
-                    <th>상품명</th>
-                    <th>날짜</th>
-                    <th style={{ textAlign: 'center' }}>상태</th>
-                    <th style={{ textAlign: 'right' }}>예약</th>
-                    <th style={{ textAlign: 'right' }}>매출</th>
-                    <th style={{ textAlign: 'center' }}>관리</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {products.map((p) => {
-                    const status = productService.getExposureStatusForAdmin(p);
-                    const bookings = bookingHistoryService.getByProductId(p.id);
-                    const active = bookings.filter((b) => b.status === BOOKING_STATUS.CONFIRMED);
-                    const revenue = active.reduce((s, b) => s + b.totalPrice, 0);
-                    return (
-                      <tr key={p.id}>
-                        <td>
-                          <Link to={`/admin/products/${p.id}`} style={{ color: '#1a73e8', fontWeight: 600 }}>{p.title}</Link>
-                        </td>
-                        <td style={{ fontSize: 13, color: '#4a5568', whiteSpace: 'nowrap' }}>{productService.getDateDisplay(p)}</td>
-                        <td style={{ textAlign: 'center' }}>
-                          <span className={`adm-badge ${status.cls}`}>{status.text}</span>
-                        </td>
-                        <td style={{ textAlign: 'right', fontWeight: 600 }}>{active.length}건</td>
-                        <td style={{ textAlign: 'right', fontWeight: 600, color: '#1a73e8' }}>{revenue.toLocaleString()}원</td>
-                        <td style={{ textAlign: 'center' }}>
-                          <Link to={`/admin/products/${p.id}`} className="admin-btn admin-btn--sm" style={{ background: '#f0f4ff', color: '#1a73e8', border: '1px solid #d0dce8' }}>상세</Link>
-                        </td>
+
+          {/* Product Summary Table — server aggregate */}
+          <div className="adm-section">
+            <div className="adm-section__header">
+              <h2 className="adm-section__title">상품별 요약</h2>
+              <Link to="/admin/products" className="adm-link">전체 보기 →</Link>
+            </div>
+
+            {productSummary.length === 0 ? (
+              <div className="adm-card adm-card--empty">
+                <span className="adm-card--empty__text">등록된 상품이 없습니다. 상품을 등록하여 운영을 시작하세요.</span>
+              </div>
+            ) : (
+              <div className="adm-card adm-card--table">
+                <div className="admin-table-scroll">
+                  <table className="admin-table">
+                    <thead>
+                      <tr>
+                        <th>상품명</th>
+                        <th>날짜</th>
+                        <th style={{ textAlign: 'center' }}>상태</th>
+                        <th style={{ textAlign: 'right' }}>예약</th>
+                        <th style={{ textAlign: 'right' }}>매출</th>
+                        <th style={{ textAlign: 'center' }}>관리</th>
                       </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
+                    </thead>
+                    <tbody>
+                      {productSummary.map((p) => {
+                        const status = getStatusForSummary(p);
+                        return (
+                          <tr key={p.productId}>
+                            <td>
+                              <Link to={`/admin/products/${p.productId}`} style={{ color: '#1a73e8', fontWeight: 600 }}>{p.productTitle}</Link>
+                            </td>
+                            <td style={{ fontSize: 13, color: '#4a5568', whiteSpace: 'nowrap' }}>{p.dateDisplay}</td>
+                            <td style={{ textAlign: 'center' }}>
+                              <span className={`adm-badge ${status.cls}`}>{status.text}</span>
+                            </td>
+                            <td style={{ textAlign: 'right', fontWeight: 600 }}>{(p.bookingCount ?? 0)}건</td>
+                            <td style={{ textAlign: 'right', fontWeight: 600, color: '#1a73e8' }}>{(p.revenue ?? 0).toLocaleString()}원</td>
+                            <td style={{ textAlign: 'center' }}>
+                              <Link to={`/admin/products/${p.productId}`} className="admin-btn admin-btn--sm" style={{ background: '#f0f4ff', color: '#1a73e8', border: '1px solid #d0dce8' }}>상세</Link>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
           </div>
-        )}
-      </div>
+        </>
+      )}
     </div>
   );
 }
-

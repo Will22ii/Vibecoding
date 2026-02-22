@@ -1,13 +1,18 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
 import * as productService from '../../services/productService';
-import * as reservationService from '../../services/reservationService';
 import * as bookingHistoryService from '../../services/bookingHistoryService';
-import {
-  getByProductId,
-  isBookable,
-  getRemaining,
-} from '../../services/routeService';
+import { isBookable } from '../../services/routeService';
+
+/** Map RPC/service error messages to user-friendly Korean. */
+function getBookingErrorMessage(err) {
+  const msg = (err?.message || String(err)).toLowerCase();
+  if (msg.includes('not enough') || msg.includes('insufficient') || msg.includes('잔여') || msg.includes('seat')) return '잔여 좌석이 부족합니다. 수량을 확인한 뒤 다시 시도해 주세요.';
+  if (msg.includes('not bookable') || msg.includes('bookable') || msg.includes('예약할 수 없')) return '현재 예약할 수 없는 노선입니다.';
+  if (msg.includes('sold out') || msg.includes('매진')) return '해당 노선은 매진되었습니다.';
+  if (msg.includes('closed') || msg.includes('마감')) return '예약이 마감된 노선입니다.';
+  return err?.message || '예약에 실패했습니다. 다시 시도해 주세요.';
+}
 
 function StepIndicator({ current }) {
   const steps = ['상품 선택', '예약 정보 입력', '결제'];
@@ -54,7 +59,15 @@ export default function CheckoutConfirm() {
   const { state } = useLocation();
   const navigate = useNavigate();
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState(null);
+  const [liveProduct, setLiveProduct] = useState(null);
   const paymentLock = useRef(false);
+
+  useEffect(() => {
+    if (state?.product?.id) {
+      productService.getById(state.product.id).then(setLiveProduct).catch(() => setLiveProduct(null));
+    }
+  }, [state?.product?.id]);
 
   if (!state || !state.product || !state.buyer) {
     return (
@@ -65,13 +78,42 @@ export default function CheckoutConfirm() {
     );
   }
 
-  const { product: stateProduct, tripType, selectedDate, route: stateRoute, quantity, buyer } = state;
-  const liveProduct = productService.getById(stateProduct.id);
-  const liveRoutes = liveProduct ? getByProductId(liveProduct.id) : [];
-  const liveRoute = liveRoutes.find((r) => r.id === stateRoute.id);
+  const { product: stateProduct, tripType, selectedDate, route: stateRoute, quantity: stateQty, buyer } = state;
+  const liveRoutes = liveProduct ? (Array.isArray(liveProduct.routes) ? liveProduct.routes : []) : [];
+  const liveRoute = liveRoutes.find((r) => r.id === stateRoute.id || String(r.id) === String(stateRoute.id));
+
+  /** Use route.remaining only (set by API/ setRouteRemaining). No frontend (capacity - reserved) math. */
+  function getRemainingFromRoute(route) {
+    if (route == null || typeof route !== 'object') return 0;
+    if (typeof route.remaining === 'number' && !Number.isNaN(route.remaining)) return Math.max(0, route.remaining);
+    return 0;
+  }
+
+  const quantity = Math.max(1, Math.floor(Number(stateQty) || 1));
+  /* Do not validate until route is loaded: remaining only from loaded liveRoute. */
+  const remaining = liveRoute != null ? getRemainingFromRoute(liveRoute) : 0;
   const expired = liveProduct ? productService.isExpired(liveProduct) : false;
   const exposed = liveProduct ? productService.isExposed(liveProduct) : false;
 
+  if (import.meta.env.DEV && liveRoute) {
+    console.debug('[CheckoutConfirm] full route object', JSON.stringify({
+      id: liveRoute.id,
+      seatCapacity: liveRoute.seatCapacity,
+      seat_capacity: liveRoute.seat_capacity,
+      reserved: liveRoute.reserved,
+      remaining: liveRoute.remaining,
+      keys: Object.keys(liveRoute || {}),
+    }));
+    console.debug('[CheckoutConfirm] derived', { remaining, quantity, bookableCheck: liveRoute ? remaining >= quantity : 'no route' });
+  }
+
+  if (liveProduct === null) {
+    return (
+      <div className="page" style={{ textAlign: 'center', paddingTop: 60 }}>
+        <p style={{ color: '#666' }}>로딩 중...</p>
+      </div>
+    );
+  }
   if (!liveProduct || liveProduct.active === false || !exposed) {
     return (
       <div className="page" style={{ textAlign: 'center', paddingTop: 60 }}>
@@ -108,26 +150,29 @@ export default function CheckoutConfirm() {
     );
   }
 
-  const remaining = getRemaining(liveRoute);
-  const bookable = isBookable(liveRoute) && remaining >= quantity;
-  const total = liveRoute.price * quantity;
+  const remainingNum = typeof remaining === 'number' && !Number.isNaN(remaining) ? remaining : 0;
+  const quantityNum = typeof quantity === 'number' && !Number.isNaN(quantity) ? quantity : 1;
+  const bookable = liveRoute != null && isBookable(liveRoute) && remainingNum >= quantityNum && quantityNum >= 1;
+  const total = (Number(liveRoute?.price) || 0) * quantityNum;
   const isRoundTrip = tripType === '왕복';
   const { departure, arrival } = parseRoute(liveRoute.name, tripType);
 
-  const handlePayment = () => {
+  const handlePayment = async () => {
     if (paymentLock.current) return;
+    setSubmitError(null);
+    if (quantityNum <= 0) {
+      setSubmitError('수량은 1 이상이어야 합니다.');
+      return;
+    }
+    if (quantityNum > remainingNum) {
+      setSubmitError(`잔여 좌석은 ${remainingNum}석입니다. 수량을 확인해 주세요.`);
+      return;
+    }
     paymentLock.current = true;
     setSubmitting(true);
-    setTimeout(() => {
-      const result = reservationService.reserve(liveProduct.id, liveRoute.id, quantity);
-      if (!result.success) {
-        alert(result.message);
-        setSubmitting(false);
-        paymentLock.current = false;
-        return;
-      }
+    setTimeout(async () => {
       try {
-        const booking = bookingHistoryService.add({
+        const booking = await bookingHistoryService.add({
           productId: liveProduct.id,
           productTitle: liveProduct.title,
           productDate: selectedDate || (liveProduct.dates?.[0] ?? ''),
@@ -135,7 +180,7 @@ export default function CheckoutConfirm() {
           tripType,
           routeId: liveRoute.id,
           routeName: liveRoute.name,
-          quantity,
+          quantity: quantityNum,
           unitPrice: liveRoute.price,
           totalPrice: total,
           buyerName: buyer.buyerName,
@@ -147,10 +192,11 @@ export default function CheckoutConfirm() {
           returnArrivalTime: liveRoute.returnArrivalTime || '',
           departureAddress: liveRoute.departureAddress || '',
         });
-        navigate(`/mypage/booking/${booking.id}`, { state: { justBooked: true } });
+        const updated = await productService.getById(liveProduct.id).catch(() => null);
+        if (updated) setLiveProduct(updated);
+        navigate(`/reservations/booking/${booking.id}`, { state: { justBooked: true } });
       } catch (err) {
-        reservationService.cancel(liveProduct.id, liveRoute.id, quantity);
-        alert('예약 저장에 실패했습니다. 좌석은 다시 확보되었습니다. 다시 시도해 주세요.');
+        setSubmitError(getBookingErrorMessage(err));
       } finally {
         setSubmitting(false);
         paymentLock.current = false;
@@ -159,9 +205,10 @@ export default function CheckoutConfirm() {
   };
 
   return (
-    <div style={{ maxWidth: 600, margin: '0 auto', background: '#f5f6f8', minHeight: '100vh', paddingBottom: 90 }}>
-      <div style={{ padding: '20px 16px 0' }}>
-        <StepIndicator current={2} />
+    <div className="checkout-page page-wrapper">
+      <div className="checkout-page__content content-scroll">
+        <div style={{ padding: '20px 16px 0' }}>
+          <StepIndicator current={2} />
 
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '20px 0 24px' }}>
           <button onClick={() => navigate(-1)} style={{ background: 'none', border: 'none', padding: 4, cursor: 'pointer', display: 'flex' }}>
@@ -199,7 +246,7 @@ export default function CheckoutConfirm() {
 
           {/* 인원 / 금액 */}
           <div style={{ borderTop: '1px solid #f0f0f0', padding: '14px 0', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: 14, color: '#718096' }}>인원 {quantity}명</span>
+            <span style={{ fontSize: 14, color: '#718096' }}>인원 {quantityNum}명</span>
             <span style={{ fontSize: 22, fontWeight: 800, color: '#1a73e8' }}>{total.toLocaleString()}원</span>
           </div>
         </div>
@@ -222,19 +269,26 @@ export default function CheckoutConfirm() {
             </div>
           )}
         </div>
+        </div>
+
+        {submitError && (
+          <div className="checkout-page__error" style={{ padding: '12px 20px', margin: '0 16px 12px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 12, fontSize: 14, color: '#dc2626' }}>
+            {submitError}
+          </div>
+        )}
       </div>
 
-      <div className="sticky-bottom">
+      <div className="checkout-page__bottom bottom-action">
         <button
           className="btn btn--blue"
           onClick={handlePayment}
-          disabled={!bookable || submitting}
+          disabled={!bookable || quantityNum > remainingNum || quantityNum <= 0 || submitting}
         >
           {submitting ? (
             <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <span className="spinner" />결제 처리 중...
             </span>
-          ) : bookable ? `${total.toLocaleString()}원 결제하기` : '예약 불가'}
+          ) : quantityNum > remainingNum ? `잔여 ${remainingNum}석 초과` : !bookable ? '예약 불가' : `${total.toLocaleString()}원 결제하기`}
         </button>
       </div>
     </div>
