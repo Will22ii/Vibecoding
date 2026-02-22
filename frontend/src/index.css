@@ -1277,6 +1277,13 @@ select:disabled, input:disabled {
   color: #fff;
 }
 
+/* ─── Reservations list (예약 내역 / 찜 목록) 간격 ─── */
+.reservations-list {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
 /* ─── MyPage Card ─── */
 .mypage-card {
   display: flex;

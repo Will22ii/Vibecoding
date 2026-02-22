@@ -435,9 +435,21 @@ export default function ProductDetail() {
   const [refreshCount, setRefreshCount] = useState(0);
   const [product, setProduct] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [bookings, setBookings] = useState([]);
+  const [routes, setRoutes] = useState([]);
 
   useEffect(() => {
     productService.getById(id).then(setProduct).catch(() => setProduct(null)).finally(() => setLoading(false));
+  }, [id, refreshCount]);
+
+  useEffect(() => {
+    if (!id) return;
+    bookingHistoryService.getByProductId(id).then(setBookings).catch(() => setBookings([]));
+  }, [id, refreshCount]);
+
+  useEffect(() => {
+    if (!id) return;
+    routeService.getByProductId(id).then(setRoutes).catch(() => setRoutes([]));
   }, [id, refreshCount]);
 
   if (loading) {
@@ -455,15 +467,6 @@ export default function ProductDetail() {
       </div>
     );
   }
-
-  const [bookings, setBookings] = useState([]);
-  const [routes, setRoutes] = useState([]);
-  useEffect(() => {
-    bookingHistoryService.getByProductId(id).then(setBookings).catch(() => setBookings([]));
-  }, [id, refreshCount]);
-  useEffect(() => {
-    routeService.getByProductId(id).then(setRoutes).catch(() => setRoutes([]));
-  }, [id, refreshCount]);
 
   const status = productService.getExposureStatusForAdmin(product);
   const dateDisplay = productService.getDateDisplay(product);

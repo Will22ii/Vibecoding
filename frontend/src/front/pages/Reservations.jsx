@@ -58,24 +58,31 @@ function BookingsTab({ location, navigate }) {
   }
 
   return (
-    <div className="reservations-list">
+    <div className="reservations-list reservations-list--bookings">
       {bookings.map((b) => {
         const statusInfo = BOOKING_STATUS_MAP[b.status] || BOOKING_STATUS_MAP[BOOKING_STATUS.CONFIRMED];
         const isCancelled = b.status === BOOKING_STATUS.CANCELLED;
+        const productTitle = b.productTitle ?? b.product_title ?? '-';
+        const productDate = b.productDate ?? b.product_date ?? '-';
+        const productVenue = b.productVenue ?? b.product_venue ?? '';
+        const routeName = b.routeName ?? b.route_name ?? '-';
         return (
           <div key={b.id} className={`mypage-card mypage-card--booking ${isCancelled ? 'mypage-card--cancelled' : ''}`}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-              <span style={{ fontSize: 11, color: '#a0aec0', fontFamily: 'monospace' }}>{b.id}</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
               <span className={`badge ${statusInfo.cssClass}`}>{statusInfo.text}</span>
+              <span style={{ fontSize: 11, color: '#a0aec0' }}>
+                {isCancelled && b.cancelledAt ? `${new Date(b.cancelledAt).toLocaleDateString('ko-KR')} 취소` : new Date(b.createdAt).toLocaleDateString('ko-KR') + ' 예약'}
+              </span>
             </div>
             <Link to={`/reservations/booking/${b.id}`} style={{ display: 'block', marginBottom: 12 }}>
-              <div className="mypage-card__title" style={{ marginBottom: 4 }}>{b.productTitle}</div>
-              <div className="mypage-card__meta">{b.productDate} · {b.productVenue}</div>
+              <div className="booking-grid__label" style={{ marginBottom: 4 }}>상품명</div>
+              <div className="mypage-card__title" style={{ marginBottom: 4 }}>{productTitle}</div>
+              <div className="mypage-card__meta">이용 일자 {productDate}{productVenue ? ` · ${productVenue}` : ''}</div>
             </Link>
             <div className="booking-grid">
-              <div><div className="booking-grid__label">노선</div><div className="booking-grid__value">{b.routeName}</div></div>
-              <div><div className="booking-grid__label">수량</div><div className="booking-grid__value">{b.quantity}매</div></div>
-              <div><div className="booking-grid__label">결제금액</div><div className="booking-grid__value booking-grid__value--accent">{(b.totalPrice ?? 0).toLocaleString()}원</div></div>
+              <div><div className="booking-grid__label">노선</div><div className="booking-grid__value">{routeName}</div></div>
+              <div><div className="booking-grid__label">수량</div><div className="booking-grid__value">{b.quantity ?? 0}매</div></div>
+              <div><div className="booking-grid__label">결제금액</div><div className="booking-grid__value booking-grid__value--accent">{(b.totalPrice ?? b.total_price ?? 0).toLocaleString()}원</div></div>
             </div>
             <div className="booking-footer">
               <span className="booking-footer__date">
@@ -117,7 +124,7 @@ function WishlistTab() {
   }
 
   return (
-    <div className="reservations-list">
+    <div className="reservations-list reservations-list--wishlist">
       {products.map((p) => (
         <div key={p.id} className="mypage-card">
           <Link to={`/product/${p.id}`} style={{ display: 'flex', gap: 14, flex: 1, minWidth: 0 }}>
